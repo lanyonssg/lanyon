@@ -164,8 +164,8 @@ after_build(site: dict, out_root: Path) -> None
 See `example/demo-site/_plugins/demo.py` for a plugin exercising the
 other five. Full docs/rationale in `lanyon/plugins.py`.
 
-A plugin can only import the standard library plus what lanyon itself
-bundles (`python-liquid`, `PyYAML`) - the compiled binary has no `pip`
+A plugin can only import the standard library (without `tkinter`) plus what
+lanyon itself bundles (`python-liquid`, `PyYAML`) - the compiled binary has no `pip`
 inside it to fetch anything else at runtime. A plugin that needs another
 library can ship a copy in a subdirectory and import it relatively, as in
 `from .vendor import engine`. This works for pure-Python libraries that
@@ -599,8 +599,11 @@ src/
     watch.py        # polls srcdir and rebuilds on change
     serve.py        # dev HTTP server for builddir
   lanyon_entry.py    # PyInstaller entry point
+lanyon.spec         # what PyInstaller puts in the binary
 scripts/
   build.sh          # produces the single-file `lanyon` binary
+  check_binary.py   # checks that plugins work in a built binary
+  stdlib_modules.py # lists the standard library modules for the two above
 docker/
   Dockerfile              # reproducible PyInstaller build, minimal runtime image
   Dockerfile.dockerignore # build-context excludes for the above
@@ -629,12 +632,18 @@ python3 -m unittest discover tests
 sudo cp dist/lanyon /usr/bin/lanyon
 ```
 
+The binary contains the whole standard library, not only what Lanyon uses,
+because plugins are loaded at run time and may import any of it. Left out are
+`tkinter`, `turtle`, `idlelib`, `ensurepip` and Python's own tests. The build
+ends with `scripts/check_binary.py`, which fails if a plugin can't import one
+of the other modules.
+
 ### With Docker
 
 `docker/Dockerfile` does the same PyInstaller build inside a container, so
 you get a reproducible Linux binary without installing Python/PyInstaller
 locally. Build it from the repo root (the build context, since the
-Dockerfile COPYs `src/`):
+Dockerfile COPYs from there):
 
 ```
 docker build -f docker/Dockerfile -t lanyon .

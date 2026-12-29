@@ -16,7 +16,7 @@
 #           -v "$PWD/build:/site/build" lanyon
 #
 # Build context is the repo root (run these commands from there), since
-# this Dockerfile COPYs src/ paths relative to the top level, not ./docker.
+# this Dockerfile COPYs paths relative to the top level, not ./docker.
 #
 # For the incremental/watch/dev-server workflow, see docker-compose.yml (repo root).
 #
@@ -40,10 +40,11 @@ RUN python3 -m venv /venv \
     && /venv/bin/pip install --no-cache-dir -r requirements.txt pyinstaller
 ENV PATH="/venv/bin:$PATH"
 
-COPY src/lanyon_entry.py ./
-COPY src/lanyon/ ./lanyon/
+COPY lanyon.spec ./
+COPY scripts/ ./scripts/
+COPY src/ ./src/
 
-RUN /venv/bin/pyinstaller --onefile --name lanyon lanyon_entry.py
+RUN pyinstaller lanyon.spec && python scripts/check_binary.py dist/lanyon
 
 FROM debian:bookworm-slim AS runtime
 
