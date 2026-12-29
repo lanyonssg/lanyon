@@ -1,6 +1,7 @@
 """Page data: the `page` variable, and reading every page in the site.
 
-A page is a published file with a front matter block (theme assets included).
+A page is a published file with a front matter block (theme assets included),
+or any text file in a collection's folder, such as _posts/.
 Lanyon generates these attributes for each one:
 
     name        filename, e.g. "about.md"
@@ -11,6 +12,9 @@ Lanyon generates these attributes for each one:
     dir         the directory part of uri, e.g. "/docs/"
     collection  see page_collections.py
     date        only if the filename starts with one, e.g. 2026-12-29-hello.md
+    slug        only in a collection's folder: the filename without date and
+                extension, e.g. "hello"
+    title       only in a collection's folder: made from the slug, e.g. "Hello"
 
 Front matter keys of the same name win, so `uri: /about/` moves the page. The
 exception is `content`, which is always the source after the front matter,
@@ -21,12 +25,15 @@ its file type may have changed. A plugin can also set `uri` or `url`, which
 moves the page (see sync_uri and output_path).
 """
 import hashlib
+import re
 from pathlib import Path, PurePath
 from urllib.parse import quote, unquote
 
+from liquid import Environment
+
 from .associations import Associations
-from .page_collections import filename_date, folder_collection
 from .frontmatter import DELIM, parse_front_matter
+from .page_collections import PAGES, URL_SAFE, collection_of, filename_date, render_uri, undated_name
 
 
 def page_url(out_rel: str) -> str:
@@ -34,7 +41,7 @@ def page_url(out_rel: str) -> str:
     path = PurePath(out_rel).as_posix()
     if PurePath(out_rel).name in ("index.html", "index.htm"):
         path = path[:path.rfind("/") + 1]
-    return "/" + quote(path, safe="/!$&'()*+,;=:@~")
+    return "/" + quote(path, safe=URL_SAFE)
 
 
 def output_path(page: dict, default: str) -> str:
@@ -53,7 +60,7 @@ def output_path(page: dict, default: str) -> str:
         return default
     if path == "" or path.endswith("/"):
         path += "index.html"
-    elif not PurePath(path).suffix:
+    elif not re.fullmatch(r"\.[A-Za-z]\w*", PurePath(path).suffix):  # `/lanyon-1.2` has no extension
         path += ".html"  # `/about` is served from about.html, as in Jekyll
     return str(PurePath(path))
 
@@ -85,25 +92,51 @@ def make_page(rel: str, url: str, front_matter: dict, body: str) -> dict:
     }
 
 
-def read_pages(files: dict[str, Path], associations: Associations, collections: list[str]) -> dict[str, dict]:
-    """Read every file that has front matter; returns {rel: page} sorted by filename."""
+def default_output(rel: str, associations: Associations, collections: dict, is_page: bool) -> str:
+    """Where a source file is written unless something says otherwise, relative to builddir."""
+    collection = collection_of(rel, collections)
+    if collection == PAGES:
+        return associations.output_path(rel)
+    # Flat: _posts/tech/2026-12-29-hello.md is posts/hello.html.
+    name = undated_name(rel) if is_page else PurePath(rel).name
+    return f"{collection}/{associations.output_path(name)}"
+
+
+def read_pages(
+    files: dict[str, Path], associations: Associations, collections: dict, env: Environment, site: dict,
+) -> dict[str, dict]:
+    """Read every page; returns {rel: page} sorted by filename.
+
+    env and site are for the collections' uri settings.
+    """
     pages = {}
     for rel, path in sorted(files.items(), key=lambda item: (PurePath(item[0]).name, item[0])):
+        collection = collection_of(rel, collections)
         # Only pages need reading in full, not every image on every build.
         with open(path, "rb") as f:
-            if f.read(len(DELIM)) != DELIM.encode():
+            if collection == PAGES and f.read(len(DELIM)) != DELIM.encode():
                 continue
         try:
             raw = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
         front_matter, body = parse_front_matter(raw)
-        if body != raw:  # it had a front matter block, even if an empty one
-            page = make_page(rel, page_url(associations.output_path(rel)), front_matter, body)
-            page.setdefault("collection", folder_collection(rel, collections))
-            if (day := filename_date(rel)) is not None:
-                page.setdefault("date", day)
-            pages[rel] = page
+        if collection == PAGES and body == raw:
+            continue  # no front matter block, not even an empty one
+        page = make_page(rel, page_url(default_output(rel, associations, collections, True)), front_matter, body)
+        page.setdefault("collection", collection)
+        if (day := filename_date(rel)) is not None:
+            page.setdefault("date", day)
+        if collection != PAGES:
+            slug = PurePath(undated_name(rel)).stem
+            page.setdefault("slug", slug)
+            if page.get("title") is None:
+                page["title"] = " ".join(w[:1].upper() + w[1:] for w in re.split(r"[-_\s]+", slug) if w)
+            if collections[collection] and "uri" not in front_matter and "url" not in front_matter:
+                default = page["uri"]
+                page["uri"] = render_uri(env, collection, collections[collection], page, site)
+                sync_uri(page, default)
+        pages[rel] = page
     return pages
 
 

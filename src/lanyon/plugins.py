@@ -28,7 +28,7 @@ Hooks (all optional - define only the ones you need):
         page here changes how it is rendered.
 
     register_filters(env: liquid.Environment) -> None
-        Called once, after the Liquid environment is created. Register
+        Called once, before any page is read. Register
         custom filters/tags on `env` directly - see python-liquid's own
         docs (e.g. `env.filters["slugify"] = my_slugify`).
 

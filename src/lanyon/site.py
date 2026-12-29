@@ -9,11 +9,11 @@ from liquid import Environment
 from liquid import FileSystemLoader
 
 from .associations import Associations
-from .page_collections import collection_names, group_pages
 from .config import load_site_config
 from .data import DATA_DIR_NAME, load_data
 from .frontmatter import parse_front_matter
-from .pages import make_page, output_path, page_url, pages_fingerprint, read_pages, sync_uri
+from .page_collections import PAGES, collection_of, group_pages, load_collections, snake_case
+from .pages import default_output, make_page, output_path, page_url, pages_fingerprint, read_pages, sync_uri
 from .plugins import (
     PLUGINS_DIR_NAME,
     load_plugins,
@@ -211,7 +211,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
 
     site = load_site_config(src_root)
     # Validate these settings before fetching anything.
-    collections = collection_names(site)
+    collections = load_collections(site)
     urls, theme_repo = plugin_urls(site), theme_url(site)
     plugin_checkouts = [fetch(url) for url in urls]
     theme = fetch(theme_repo) if theme_repo else None
@@ -226,36 +226,17 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
                 all_files.setdefault(str(path.relative_to(theme.path)), path)
 
     published = {rel: path for rel, path in all_files.items() if not is_excluded(Path(rel))}
+    # ... and what's in _posts/ and other collection folders, apart from hidden files.
+    published.update({
+        rel: path for rel, path in all_files.items()
+        if collection_of(rel, collections) != PAGES and not is_excluded(Path(*Path(rel).parts[1:]))
+    })
 
     # Plugins come first: a page's URL depends on what they do to its file type.
     plugins = load_plugins(src_root, plugin_checkouts)
     associations = run_register(plugins)
 
-    pages = read_pages(published, associations, collections)
-    fingerprint = pages_fingerprint(pages)  # before any plugin changes them
-    all_pages = list(pages.values())
-    site.update(group_pages(all_pages, collections))
     site["data"] = data = load_data(all_files)
-    uris = [page["uri"] for page in pages.values()]
-    associations.apply_front_matter(all_pages, site)
-    for page, uri in zip(pages.values(), uris):
-        sync_uri(page, uri)
-    uris = [page["uri"] for page in pages.values()]
-    site = run_before_build(plugins, site)
-    for page, uri in zip(pages.values(), uris):
-        sync_uri(page, uri)
-
-    # Where each file is written, now that plugins have had their say.
-    outputs = {}
-    writers = {}
-    for rel in published:
-        out_rel = associations.output_path(rel)
-        if rel in pages:
-            out_rel = output_path(pages[rel], out_rel)
-        if out_rel in writers:
-            print(f"WARNING: {writers[out_rel]} and {rel} are both written to {out_rel}")
-        outputs[rel] = out_rel
-        writers[out_rel] = rel
 
     theme_dirs = (LAYOUTS_DIR_NAME, INCLUDES_DIR_NAME, ASSETS_DIR_NAME)
     if theme and not any((theme.path / d).is_dir() for d in theme_dirs):
@@ -267,10 +248,36 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     layouts_dirs = [d for root in roots if (d := root / LAYOUTS_DIR_NAME).is_dir()]
 
     loader = FileSystemLoader(includes_dirs) if includes_dirs else None
-    # A global, so layouts and includes see it too. From site, so that a
-    # before_build hook can replace it.
-    env = Environment(loader=loader, globals={"data": site.get("data", data)})
+    # A global, so layouts and includes see it too.
+    env = Environment(loader=loader, globals={"data": data})
+    env.filters["snake_case"] = snake_case
     run_register_filters(plugins, env)
+
+    pages = read_pages(published, associations, collections, env, site)
+    fingerprint = pages_fingerprint(pages)  # before any plugin changes them
+    all_pages = list(pages.values())
+    site.update(group_pages(pages, collections))
+    uris = [page["uri"] for page in pages.values()]
+    associations.apply_front_matter(all_pages, site)
+    for page, uri in zip(pages.values(), uris):
+        sync_uri(page, uri)
+    uris = [page["uri"] for page in pages.values()]
+    site = run_before_build(plugins, site)
+    for page, uri in zip(pages.values(), uris):
+        sync_uri(page, uri)
+    env.globals["data"] = site.get("data", data)  # a before_build hook can replace it
+
+    # Where each file is written, now that plugins have had their say.
+    outputs = {}
+    writers = {}
+    for rel in published:
+        out_rel = default_output(rel, associations, collections, rel in pages)
+        if rel in pages:
+            out_rel = output_path(pages[rel], out_rel)
+        if out_rel in writers:
+            print(f"WARNING: {writers[out_rel]} and {rel} are both written to {out_rel}")
+        outputs[rel] = out_rel
+        writers[out_rel] = rel
 
     new_state = {}
     for rel, path in all_files.items():
@@ -293,12 +300,13 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     removed = 0
     # Also for a full rebuild, or switching themes would leave the old theme's
     # assets behind. old_state is empty for a non-incremental build.
-    old_outputs = {
-        # Caches from before outputs were recorded have only [mtime, size].
-        (state[2] if len(state) > 2 else rel) for rel, state in old_state.items()
-        if not is_excluded(Path(rel))
-    }
-    for out_rel in old_outputs - set(writers):
+    old_outputs = set()
+    for rel, state in old_state.items():
+        if isinstance(state, list) and len(state) > 2:
+            old_outputs.add(state[2])
+        elif not is_excluded(Path(rel)):  # caches from before outputs were recorded have only [mtime, size]
+            old_outputs.add(rel)
+    for out_rel in old_outputs - set(writers) - {None}:
         out_path = out_root / out_rel
         if out_path.is_file():
             out_path.unlink()

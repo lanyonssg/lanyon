@@ -1,2 +1,5 @@
 name: My Freeform Site
 tagline: templated, not tamed
+collections:
+  posts:
+    uri: /posts/{{ post.category }}/{{ post.title | snake_case }}

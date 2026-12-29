@@ -84,7 +84,7 @@ after_build(site: dict, out_root: Path) -> None
   file types and front matter keys (see below).
 - `before_build` runs once, after `_config.yml` and all pages are read - return a dict
   to replace `site`.
-- `register_filters` runs once, after the Liquid environment is created -
+- `register_filters` runs once, before any page is read -
   register custom filters/tags on it directly (see python-liquid's docs).
 - `before_render`/`after_render` run per file, before/after templating and
   layout application - return a value to override, or `None` to leave it
@@ -224,9 +224,8 @@ a single layout, include or asset without forking the theme.
 
 ## Pages, posts and other collections
 
-Every published file that has front matter is a page, and every page is in
-one collection. `site.<collection>` lists its pages, in templates and (as
-`site["pages"]`) in every plugin hook:
+Every page is in one collection, and `site.<collection>` lists its pages, in
+templates and (as `site["pages"]`) in every plugin hook:
 
 ```liquid
 {% for post in site.posts %}
@@ -234,33 +233,66 @@ one collection. `site.<collection>` lists its pages, in templates and (as
 {% endfor %}
 ```
 
-Two collections are built in, `site.pages` and `site.posts`. Add your own in
-`_config.yml`:
+- `site.posts` has everything in `_posts/`, newest first by `date`, with
+  undated posts last. `date` comes from front matter, or from a filename like
+  `_posts/2026-12-29-hello.md`.
+- `site.pages` has every other published file that has front matter, sorted
+  by filename.
+- `site.all_pages` has both, sorted by filename. Use it for a sitemap, or in a
+  plugin that looks pages up.
+
+`_posts/` is flat. You can organize posts in subfolders, but they don't
+affect the site: `_posts/tech/hello.md` is the same post as
+`_posts/hello.md`, and only has a category if its front matter sets one
+(`category: tech`). Files and folders in it starting with `_` or `.` are
+skipped, and images and other binary files are copied to `/posts/`.
+
+### Post URIs
+
+By default a post is written to `/posts/` under its filename without the
+date: `_posts/2026-12-29-hello.md` is `/posts/hello.html` with a Markdown
+plugin. Choose your own pattern in `_config.yml`:
 
 ```yaml
 collections:
-  - recipes
+  posts:
+    uri: /posts/{{ post.category }}/{{ post.title | snake_case }}
 ```
 
-A page's collection is decided by, in order:
+This is a Liquid template. `post` has the post's front matter and the keys
+listed under "Page data", `site` and `data` are also available, and so is any
+filter, including those from plugins. `snake_case` is built into Lanyon:
+`What's New?` becomes `whats_new`. With the pattern above:
 
-1. `collection: posts` in its front matter, wherever the file is.
-2. Its top-level folder: `posts/hello.md` is a post, `recipes/soup.md` is in
-   `site.recipes`. The folder's own index (`posts/index.html`) isn't, since
-   that is normally the page that lists the others.
-3. Otherwise, it is in `site.pages`.
+| Front matter | `post.uri` |
+| --- | --- |
+| `title: Hello World`, `category: tech` | `/posts/tech/hello_world` |
+| `title: Hello World` | `/posts/hello_world` |
 
-`site.pages` is sorted by filename. The other collections are sorted newest
-first by `date`, with undated pages last. `date` comes from front matter, or
-from a filename like `posts/2026-12-29-hello.md`.
+The second has no category, so that folder is left out. A URI without an
+extension is written as a `.html` file (`/posts/hello_world.html`), which some
+web servers need configuring to find; one ending in `/` is written as
+`index.html` in that folder, which works everywhere. A post's own `uri` front
+matter wins over the pattern. Lanyon warns if two posts end up with the same
+URI.
 
-`site.all_pages` lists every page in every collection, sorted by filename.
-Use it for a sitemap, or in a plugin that looks pages up.
+Put the pattern in quotes if it starts with `{{` or contains `: `, as in
+`uri: "/{{ post.date | date: '%Y/%m' }}/{{ post.slug }}/"`, or YAML misreads it.
 
-Coming from Jekyll: the folder is `posts/`, not `_posts/` (folders starting
-with `_` are never published), posts don't need a date in their filename, and
-posts and collection pages are written like any other page, at the same path
-as their source.
+### Your own collections
+
+```yaml
+collections:
+  posts:
+    uri: /blog/{{ post.slug }}/
+  recipes:
+    uri: /recipes/{{ page.title | snake_case }}/
+```
+
+Files in `_recipes/` are then in `site.recipes`, and work exactly as posts
+do, except that the pattern calls the page `page` (which works for posts too).
+`uri` is optional. If no collection needs one, a list is enough:
+`collections: [recipes]`.
 
 ### Page data
 
@@ -275,6 +307,8 @@ Each page has its front matter keys, plus these, which Lanyon generates:
 | `dir` | `/docs/` |
 | `collection` | `pages` |
 | `date` | only if the filename starts with a date |
+| `slug` | in posts and your own collections: the filename without date and extension |
+| `title` | the same, made from the filename: `hello-world.md` is `Hello World` |
 | `content` | the source after the front matter, before rendering |
 
 Front matter keys with the same names replace the generated ones, except
@@ -282,9 +316,9 @@ Front matter keys with the same names replace the generated ones, except
 to `about/index.html`, and `uri: /about` to `about.html`. If a page sets
 both, `uri` is used. A `uri` must be a path within the site.
 
-Files without front matter are still templated, with the same `page` keys
-except `collection` and `date`, but aren't in any list. An empty front matter
-block is enough to add one.
+Outside collection folders, files without front matter are still templated,
+with the same `page` keys except `collection` and `date`, but aren't in any
+list. An empty front matter block is enough to add one.
 
 `uri` has the extension the file is written with: `about.md` is `/about.md`,
 or `/about.html` with a plugin that converts Markdown. Jekyll's `permalink`
@@ -341,7 +375,8 @@ asd: qwe
   wrapped in a layout.
 - Any file or directory whose name starts with `_` or `.` is excluded from
   the output (this is how `_config.yml`, `_layouts/`, `_includes/`, and any
-  private folder you create, e.g. `_drafts/`, stay out of the build).
+  private folder you create, e.g. `_drafts/`, stay out of the build). The
+  exceptions are `_posts/` and the folders of your own collections.
 - Files that aren't valid UTF-8 text (images, fonts, etc.) are copied
   through unchanged rather than templated.
 

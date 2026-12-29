@@ -1,9 +1,16 @@
 """site.posts and other collections. Run: python3 -m unittest discover tests"""
+import http.client
+import functools
+import http.server
+import threading
 import unittest
 
+from lanyon.page_collections import snake_case
+from lanyon.serve import Handler
 from test_pages import SiteTest
 
 FM = "---\n---\n"
+URI = "collections:\n  posts:\n    uri: /posts/{{ post.category }}/{{ post.title | snake_case }}\n"
 
 
 def names(*collections):
@@ -11,40 +18,83 @@ def names(*collections):
 
 
 class CollectionsTest(SiteTest):
-    def test_folder_or_front_matter_decides(self):
+    def outputs(self):
+        return sorted(p.relative_to(self.out).as_posix() for p in self.out.rglob("*") if p.is_file())
+
+    def test_folder_decides(self):
         self.write({
             "_config.yml": "collections: [recipes]",
             "index.html": names("pages", "posts", "recipes", "all_pages"),
             "posts/index.html": FM,
-            "posts/a.html": FM + "{{ page.collection }}",
-            "posts/trip/index.html": FM,
-            "posts/about-posts.html": "---\ncollection: pages\n---\n",
-            "docs/posts/b.html": FM,
-            "news.html": "---\ncollection: posts\n---\n",
-            "recipes/soup.html": FM,
-            "typo.html": "---\ncollection: post\n---\n",
-            "listy.html": "---\ncollection: [posts]\n---\n",
+            "_posts/a.html": "{{ page.collection }} {{ page.title }} {{ page.slug }}",  # no front matter
+            "_posts/tech/deep/b-c.html": FM + "{{ page.title }} {{ page.path }} {{ page.dir }}[{{ page.category }}]",
+            "_posts/tech/photo.png": b"\xff\xfe",
+            "_posts/_drafts/d.html": FM,
+            "_posts/.hidden": "x",
+            "_recipes/soup.html": FM,
+            "_other/o.html": FM,
         })
-        log = self.build()
+        self.build()
         self.assertEqual(self.read("index.html"), (
-            "about-posts.html b.html index.html index.html listy.html typo.html |"
-            "a.html index.html news.html |soup.html |"
-            "a.html about-posts.html b.html index.html index.html index.html listy.html news.html soup.html typo.html "
+            "index.html index.html |a.html b-c.html |soup.html |a.html b-c.html index.html index.html soup.html "
         ))
-        self.assertEqual(self.read("posts/a.html"), "posts")
-        self.assertIn("typo.html is in unknown collection 'post'", log)
+        self.assertEqual(self.read("posts/a.html"), "posts A a")
+        self.assertEqual(self.read("posts/b-c.html"), "B C _posts/tech/deep/b-c.html /posts/[]")
+        self.assertEqual(self.outputs(), [
+            "index.html", "posts/a.html", "posts/b-c.html", "posts/index.html", "posts/photo.png", "recipes/soup.html",
+        ])
+
+    def test_uri_setting(self):
+        self.write({
+            "_config.yml": URI,
+            "index.html": FM + "{% for p in site.posts %}{{ p.uri }} {% endfor %}",
+            "_posts/x/2026-01-05-a.html": "---\ntitle: What's New?\ncategory: tech\n---\n{{ page.url }} {{ page.dir }}",
+            "_posts/x/2026-01-04-no-category.html": FM,
+            "_posts/2026-01-03-c.html": "---\nuri: /own/\n---\n",
+            "_posts/2026-01-02-d.html": "---\ntitle: Crème 100%\n---\n",
+        })
+        self.assertNotIn("WARNING", self.build())
+        self.assertEqual(self.read("index.html"),
+                         "/posts/tech/whats_new /posts/no_category /own/ /posts/cr%C3%A8me_100 ")
+        self.assertEqual(self.read("posts/tech/whats_new.html"), "/posts/tech/whats_new /posts/tech/")
+        self.assertEqual(self.outputs(), [
+            "index.html", "own/index.html", "posts/crème_100.html", "posts/no_category.html", "posts/tech/whats_new.html",
+        ])
+
+    def test_uri_setting_with_plugin_filter_date_and_dots(self):
+        self.write({
+            "_plugins/p.py": "def register_filters(env):\n    env.filters['shout'] = lambda s: s.upper()\n",
+            "_config.yml": (
+                "base: blog\ncollections:\n"
+                "  posts: {uri: \"{{ site.base }}/{{ post.date | date: '%Y/%m' }}/{{ page.slug | shout }}/\"}\n"
+                "  notes: {uri: '/n/{{ page.slug }}'}\n"
+            ),
+            "_posts/2026-01-05-a.html": "",
+            "_notes/v1.2.html": "",
+            "_notes/up.html": "---\nslug: ../../../escape\n---\n",
+        })
+        self.assertIn("invalid uri", self.build())
+        self.assertEqual(self.outputs(), ["blog/2026/01/A/index.html", "n/v1.2.html", "notes/up.html"])
+
+    def test_same_uri_warns(self):
+        self.write({"_posts/a/x.html": FM, "_posts/b/x.html": FM})
+        self.assertIn("both written to posts/x.html", self.build())
+
+    def test_snake_case(self):
+        for text, result in {"Hello,  World!": "hello_world", "it’s v2.0": "its_v2_0", None: "", 5: "5"}.items():
+            self.assertEqual(snake_case(text), result)
 
     def test_newest_first(self):
         self.write({
             "index.html": names("posts") + "{% for p in site.posts limit: 1 %}{{ p.date | date: '%d %b %Y' }}{% endfor %}",
-            "posts/undated.html": FM,
-            "posts/2026-01-05-e.html": FM,
-            "posts/2026-01-01-moved.html": "---\ndate: 2026-02-01\n---\n",
-            "posts/2026-13-01-notadate.html": FM,
-            "posts/c.html": "---\ndate: 2026-01-05 10:00 -0500\n---\n",
-            "posts/d.html": "---\ndate: 2026-01-05T12:00:00Z\n---\n",
-            "posts/f.html": "---\ndate: 2026-01-04 09:00:00\n---\n",
-            "posts/word.html": "---\ndate: soon\n---\n",
+            "_posts/undated.html": FM,
+            "_posts/2026-01-05-e.html": FM,
+            "_posts/2026-01-01-moved.html": "---\ndate: 2026-02-01\n---\n",
+            "_posts/2026-13-01-notadate.html": FM,
+            "_posts/c.html": "---\ndate: 2026-01-05 10:00 -0500\n---\n",
+            "_posts/d.html": "---\ndate: 2026-01-05T12:00:00Z\n---\n",
+            "_posts/f.html": "---\ndate: 2026-01-04 09:00:00\n---\n",
+            "_posts/word.html": "---\ndate: soon\n---\n",
         })
         log = self.build()
         self.assertEqual(self.read("index.html"), (
@@ -54,21 +104,45 @@ class CollectionsTest(SiteTest):
         self.assertIn("invalid date 'soon'", log)
 
     def test_rejects_bad_config(self):
+        self.write({"_posts/a.html": FM})
         for config in ("collections: {a: {output: false}}", "collections: [a/b]", "collections: [_a]",
-                       "collections: [all_pages]", "collections: [data]", "collections: [name]\nname: x"):
+                       "collections: [pages]", "collections: [layouts]", "collections: [data]", "collections: 5",
+                       "collections: [name]\nname: x", "collections: {posts: {uri: 5}}",
+                       "collections: {posts: {uri: '/{{ post.title | nope }}'}}"):
             self.write({"_config.yml": config})
             with self.subTest(config), self.assertRaises(ValueError):
                 self.build()
 
     def test_incremental(self):
-        self.write({"index.html": names("posts"), "a.html": FM})
+        self.write({"_config.yml": URI, "index.html": names("posts"), "_posts/a.html": "---\ntitle: One\n---\n"})
         self.build(incremental=True)
-        self.assertEqual(self.read("index.html"), "")
-        self.write({"a.html": "---\ncollection: posts\nuri: /new/\n---\n"})
+        self.assertIn("0 written", self.build(incremental=True))
+        self.write({"_posts/a.html": "---\ntitle: One\n---\nbody"})
+        self.assertIn("1 written", self.build(incremental=True))
+        self.write({"_posts/a.html": "---\ntitle: Two\n---\n"})
         self.build(incremental=True)
-        self.assertEqual(self.read("index.html"), "a.html ")
-        self.assertTrue((self.out / "new/index.html").exists())
-        self.assertFalse((self.out / "a.html").exists())
+        self.assertEqual(self.outputs(), ["index.html", "posts/two.html"])
+        self.write({"_config.yml": URI.replace("/posts/", "/blog/")})
+        self.build(incremental=True)
+        self.assertEqual(self.outputs(), ["blog/two.html", "index.html"])
+
+    def test_dev_server_finds_uris_without_extension(self):
+        self.write({"_config.yml": URI, "_posts/a.html": "hi"})
+        self.build()
+
+        class Quiet(Handler):
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(self.out)))
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        for path, status in {"/posts/a": 200, "/posts/a.html": 200, "/posts/b": 404}.items():
+            connection = http.client.HTTPConnection(*server.server_address)
+            connection.request("GET", path)
+            self.assertEqual(connection.getresponse().status, status)
+            connection.close()
 
 
 if __name__ == "__main__":
