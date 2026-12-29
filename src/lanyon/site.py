@@ -10,6 +10,7 @@ from liquid import FileSystemLoader
 
 from .associations import Associations
 from .config import load_site_config
+from .data import DATA_DIR_NAME, load_data
 from .frontmatter import parse_front_matter
 from .pages import make_page, output_path, page_url, pages_fingerprint, read_pages, url_dir
 from .plugins import (
@@ -50,7 +51,7 @@ def is_excluded(rel_path: Path) -> bool:
 
 
 def _is_special(rel: str) -> bool:
-    """True for files that can affect *other* pages: config, layouts, includes, plugins, theme,
+    """True for files that can affect *other* pages: config, data, layouts, includes, plugins, theme,
     and the front matter of every page (through site.pages).
 
     A change to any of these invalidates the incremental cache entirely,
@@ -60,7 +61,7 @@ def _is_special(rel: str) -> bool:
     if rel in (CONFIG_FILE_NAME, PAGES_STATE_KEY):
         return True
     head = rel.split("/", 1)[0]
-    return head in (LAYOUTS_DIR_NAME, INCLUDES_DIR_NAME, PLUGINS_DIR_NAME, REMOTE_STATE_PREFIX)
+    return head in (DATA_DIR_NAME, LAYOUTS_DIR_NAME, INCLUDES_DIR_NAME, PLUGINS_DIR_NAME, REMOTE_STATE_PREFIX)
 
 
 def resolve_layout_path(layouts_dirs: list[Path], layout_name: str) -> Path | None:
@@ -183,7 +184,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     each source file's mtime/size. On the next incremental build, only files that
     are new or changed since the cache was written are re-rendered, and
     files removed from the source tree are removed from the output. A full
-    rebuild is forced by any change to `_config.yml`, `_layouts/`,
+    rebuild is forced by any change to `_config.yml`, `_data/`, `_layouts/`,
     `_includes/`, `_plugins/`, a plugin/theme repository, or the set of pages
     or their front matter (which site.pages exposes to every page), since
     lanyon doesn't track which pages depend on which layout/include, and a
@@ -231,6 +232,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     pages = read_pages(published, associations)
     fingerprint = pages_fingerprint(pages)  # before any plugin changes them
     site["pages"] = list(pages.values())
+    site["data"] = data = load_data(all_files)
     associations.apply_front_matter(site["pages"], site)
     for page in pages.values():
         page["dir"] = url_dir(str(page["url"]))
@@ -258,7 +260,9 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     layouts_dirs = [d for root in roots if (d := root / LAYOUTS_DIR_NAME).is_dir()]
 
     loader = FileSystemLoader(includes_dirs) if includes_dirs else None
-    env = Environment(loader=loader)
+    # A global, so layouts and includes see it too. From site, so that a
+    # before_build hook can replace it.
+    env = Environment(loader=loader, globals={"data": site.get("data", data)})
     run_register_filters(plugins, env)
 
     new_state = {}
@@ -310,6 +314,6 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     if incremental:
         _save_cache(cache_path, new_state)
         print(f"incremental build: {written} written, {skipped} unchanged, {removed} removed"
-              + (" (full rebuild - config, layout, include, plugin, theme or page front matter changed)" if full_rebuild else ""))
+              + (" (full rebuild - config, data, layout, include, plugin, theme or page front matter changed)" if full_rebuild else ""))
 
     run_after_build(plugins, site, out_root)
