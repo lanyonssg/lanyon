@@ -112,7 +112,9 @@ a hook can affect any page.
 
 Lanyon itself only renders Liquid, applies layouts and writes files. It
 doesn't know about Markdown or any other format: a plugin adds that by
-associating a function with a file extension.
+associating a function with a file extension. For Markdown, use
+[markdown-mistune](https://github.com/lanyonssg/markdown-mistune), or write
+your own:
 
 ```python
 def register(lanyon):
@@ -385,7 +387,6 @@ docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
 
 ## Known gaps / not yet built
 
-- No Markdown plugin yet, so `.md` files are published as Markdown.
 - No `_posts`/collections, no pagination.
 - No way to pin a plugin or theme to a tag or commit.
 - No `_data/` folder for structured non-page data.
