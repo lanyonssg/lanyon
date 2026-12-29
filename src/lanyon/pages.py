@@ -8,40 +8,62 @@ same name:
     content  the source after the front matter, before rendering
     name     filename, e.g. "about.md"
     path     path relative to srcdir, e.g. "docs/about.md"
-    url      where the page is served, e.g. "/docs/about.md"; "/docs/" for
+    url      where the page is served, e.g. "/docs/about.html"; "/docs/" for
              docs/index.html
     dir      the directory part of url, e.g. "/docs/"
 
-Unlike Jekyll, `url` ignores `permalink` and keeps the source file's
-extension, since that is where lanyon writes the file.
+`url` has the extension the file is written with, which a plugin converting
+its file type may have changed. A plugin can also set `url`, which moves the
+page (see output_path).
 """
 import hashlib
 from pathlib import Path, PurePath
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
+from .associations import Associations
 from .frontmatter import DELIM, parse_front_matter
 
 
-def page_url(rel: str) -> str:
-    path = PurePath(rel).as_posix()
-    if PurePath(rel).name in ("index.html", "index.htm"):
+def page_url(out_rel: str) -> str:
+    """The URL that serves a file at out_rel in builddir."""
+    path = PurePath(out_rel).as_posix()
+    if PurePath(out_rel).name in ("index.html", "index.htm"):
         path = path[:path.rfind("/") + 1]
     return "/" + quote(path, safe="/!$&'()*+,;=:@~")
 
 
-def make_page(rel: str, front_matter: dict, body: str) -> dict:
-    url = page_url(rel)
+def output_path(page: dict, default: str) -> str:
+    """Where to write a page, relative to builddir: default, unless a plugin changed its url."""
+    url = page.get("url")
+    if url == page_url(default):
+        return default
+    path = unquote(str(url)).lstrip("/")
+    if path == "" or path.endswith("/"):
+        path += "index.html"
+    elif not PurePath(path).suffix:
+        path += ".html"  # `/about` is served from about.html, as in Jekyll
+    if url is None or ".." in PurePath(path).parts:
+        print(f"WARNING: {page.get('path')} has invalid url {url!r}, writing it to {default}")
+        return default
+    return str(PurePath(path))
+
+
+def url_dir(url: str) -> str:
+    return url[:url.rfind("/") + 1]
+
+
+def make_page(rel: str, url: str, front_matter: dict, body: str) -> dict:
     return {
         **front_matter,
         "content": body,
         "name": PurePath(rel).name,
         "path": PurePath(rel).as_posix(),
         "url": url,
-        "dir": url[:url.rfind("/") + 1],
+        "dir": url_dir(url),
     }
 
 
-def read_pages(files: dict[str, Path]) -> dict[str, dict]:
+def read_pages(files: dict[str, Path], associations: Associations) -> dict[str, dict]:
     """Read every file that has front matter; returns {rel: page} in site.pages order."""
     pages = {}
     for rel, path in sorted(files.items(), key=lambda item: (PurePath(item[0]).name, item[0])):
@@ -55,7 +77,7 @@ def read_pages(files: dict[str, Path]) -> dict[str, dict]:
             continue
         front_matter, body = parse_front_matter(raw)
         if body != raw:  # it had a front matter block, even if an empty one
-            pages[rel] = make_page(rel, front_matter, body)
+            pages[rel] = make_page(rel, page_url(associations.output_path(rel)), front_matter, body)
     return pages
 
 

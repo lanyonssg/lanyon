@@ -11,7 +11,7 @@ from lanyon.site import build_site
 LIST = "---\ntitle: Home\n---\n{% for p in site.pages %}{{ p.title }}={{ p.url }};{% endfor %}"
 
 
-class PagesTest(unittest.TestCase):
+class SiteTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -33,10 +33,12 @@ class PagesTest(unittest.TestCase):
     def read(self, name):
         return (self.out / name).read_text(encoding="utf-8")
 
+
+class PagesTest(SiteTest):
     def test_urls(self):
         for rel, url in {
             "index.html": "/", "docs/index.html": "/docs/", "docs/a b#?é.md": "/docs/a%20b%23%3F%C3%A9.md",
-            "myindex.html": "/myindex.html", "index.md": "/index.md",
+            "myindex.html": "/myindex.html", "index.md": "/index.md", "a/index.htm": "/a/",
         }.items():
             self.assertEqual(page_url(rel), url)
 

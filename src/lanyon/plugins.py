@@ -17,8 +17,12 @@ load order (by filename within a directory).
 
 Hooks (all optional - define only the ones you need):
 
+    register(lanyon: Associations) -> None
+        Called once, before any page is read. Associate functions with file
+        types and front matter keys - see lanyon/associations.py.
+
     before_build(site: dict) -> dict | None
-        Called once, after _config.yml is loaded. Return a dict to replace
+        Called once, after _config.yml and all pages are read. Return a dict to replace
         `site` for the rest of the build, or None to leave it as-is.
         site["pages"] lists every page (see lanyon/pages.py); changing a
         page here changes how it is rendered.
@@ -54,9 +58,11 @@ Plugins run with the same permissions as lanyon itself and are not
 sandboxed. Only use plugins you trust.
 """
 import importlib.util
+import sys
 from pathlib import Path
 from types import ModuleType
 
+from .associations import Associations
 from .remote import Checkout
 
 PLUGINS_DIR_NAME = "_plugins"
@@ -66,6 +72,10 @@ NOT_PLUGINS = ("setup.py", "conftest.py")
 
 
 def load_plugins(src_root: Path, checkouts: list[Checkout]) -> list[ModuleType]:
+    # Python would otherwise write _plugins/__pycache__ into srcdir, which the
+    # next incremental build (or watch mode) sees as a plugin change.
+    sys.dont_write_bytecode = True
+
     modules = []
     for checkout in checkouts:
         paths = [p for p in sorted(checkout.path.glob("*.py")) if p.name not in NOT_PLUGINS]
@@ -105,6 +115,14 @@ def _call(plugin: ModuleType, hook_name: str, *args):
     except Exception as exc:  # noqa: BLE001 - a broken hook shouldn't crash the build
         print(f"WARNING: plugin {plugin.__name__} hook {hook_name} raised: {exc}, ignoring")
         return None
+
+
+def run_register(plugins: list[ModuleType]) -> Associations:
+    associations = Associations()
+    for plugin in plugins:
+        associations.plugin = plugin.__name__.removeprefix("lanyon_plugin.")
+        _call(plugin, "register", associations)
+    return associations
 
 
 def run_before_build(plugins: list[ModuleType], site: dict) -> dict:

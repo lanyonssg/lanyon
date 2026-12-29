@@ -8,9 +8,10 @@ from pathlib import Path
 from liquid import Environment
 from liquid import FileSystemLoader
 
+from .associations import Associations
 from .config import load_site_config
 from .frontmatter import parse_front_matter
-from .pages import make_page, pages_fingerprint, read_pages
+from .pages import make_page, output_path, page_url, pages_fingerprint, read_pages, url_dir
 from .plugins import (
     PLUGINS_DIR_NAME,
     load_plugins,
@@ -18,6 +19,7 @@ from .plugins import (
     run_after_render,
     run_before_build,
     run_before_render,
+    run_register,
     run_register_filters,
 )
 from .remote import fetch, plugin_urls, theme_url
@@ -130,7 +132,7 @@ def _save_cache(cache_path: Path, state: dict) -> None:
 
 def _render_file(
     env: Environment, layouts_dirs: list[Path], site: dict, rel: str, path: Path,
-    page: dict | None, out_path: Path, plugins: list,
+    page: dict | None, out_path: Path, plugins: list, associations: Associations,
 ) -> None:
     """Render one file. page is its entry in site.pages, if it has one."""
     try:
@@ -142,7 +144,7 @@ def _render_file(
         return
 
     if page is None:
-        page = make_page(rel, *parse_front_matter(raw))
+        page = make_page(rel, page_url(associations.output_path(rel)), *parse_front_matter(raw))
     # A copy, so before_render hooks don't change what later pages see in
     # site.pages depending on build order.
     front_matter, body = dict(page), page.get("content", "")
@@ -154,6 +156,8 @@ def _render_file(
     except Exception as exc:  # noqa: BLE001 - surface template errors, keep building
         print(f"WARNING: template error in {path}: {exc}")
         rendered = body
+
+    rendered = associations.convert(rel, rendered, front_matter, site)
 
     layout_name = front_matter.get("layout")
     if layout_name:
@@ -218,12 +222,31 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
             if path.is_file():
                 all_files.setdefault(str(path.relative_to(theme.path)), path)
 
-    pages = read_pages({rel: path for rel, path in all_files.items() if not is_excluded(Path(rel))})
+    published = {rel: path for rel, path in all_files.items() if not is_excluded(Path(rel))}
+
+    # Plugins come first: a page's URL depends on what they do to its file type.
+    plugins = load_plugins(src_root, plugin_checkouts)
+    associations = run_register(plugins)
+
+    pages = read_pages(published, associations)
     fingerprint = pages_fingerprint(pages)  # before any plugin changes them
     site["pages"] = list(pages.values())
-
-    plugins = load_plugins(src_root, plugin_checkouts)
+    associations.apply_front_matter(site["pages"], site)
+    for page in pages.values():
+        page["dir"] = url_dir(str(page["url"]))
     site = run_before_build(plugins, site)
+
+    # Where each file is written, now that plugins have had their say.
+    outputs = {}
+    writers = {}
+    for rel in published:
+        out_rel = associations.output_path(rel)
+        if rel in pages:
+            out_rel = output_path(pages[rel], out_rel)
+        if out_rel in writers:
+            print(f"WARNING: {writers[out_rel]} and {rel} are both written to {out_rel}")
+        outputs[rel] = out_rel
+        writers[out_rel] = rel
 
     theme_dirs = (LAYOUTS_DIR_NAME, INCLUDES_DIR_NAME, ASSETS_DIR_NAME)
     if theme and not any((theme.path / d).is_dir() for d in theme_dirs):
@@ -241,7 +264,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     new_state = {}
     for rel, path in all_files.items():
         st = path.stat()
-        new_state[rel] = [st.st_mtime_ns, st.st_size]
+        new_state[rel] = [st.st_mtime_ns, st.st_size, outputs.get(rel)]
     for checkout in plugin_checkouts + ([theme] if theme else []):
         new_state[f"{REMOTE_STATE_PREFIX}/{checkout.path.name}"] = checkout.commit
     new_state[PAGES_STATE_KEY] = fingerprint
@@ -256,33 +279,33 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
                 full_rebuild = True
                 break
 
+    removed = 0
+    # Also for a full rebuild, or switching themes would leave the old theme's
+    # assets behind. old_state is empty for a non-incremental build.
+    old_outputs = {
+        # Caches from before outputs were recorded have only [mtime, size].
+        (state[2] if len(state) > 2 else rel) for rel, state in old_state.items()
+        if not is_excluded(Path(rel))
+    }
+    for out_rel in old_outputs - set(writers):
+        out_path = out_root / out_rel
+        if out_path.is_file():
+            out_path.unlink()
+            print(f"removed {out_rel}")
+            removed += 1
+
     written = 0
     skipped = 0
-    for rel, path in all_files.items():
-        if is_excluded(Path(rel)):
-            continue
-
+    for rel, path in published.items():
         if not full_rebuild and old_state.get(rel) == new_state.get(rel):
             skipped += 1
             continue
 
-        out_path = out_root / rel
+        out_path = out_root / outputs[rel]
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        _render_file(env, layouts_dirs, site, rel, path, pages.get(rel), out_path, plugins)
-        print(f"wrote   {rel}")
+        _render_file(env, layouts_dirs, site, rel, path, pages.get(rel), out_path, plugins, associations)
+        print(f"wrote   {rel}" + (f" -> {outputs[rel]}" if outputs[rel] != rel else ""))
         written += 1
-
-    removed = 0
-    # Also after a full rebuild, or switching themes would leave the old
-    # theme's assets behind. old_state is empty for a non-incremental build.
-    for rel in set(old_state) - set(new_state):
-        if is_excluded(Path(rel)):
-            continue
-        out_path = out_root / rel
-        if out_path.exists():
-            out_path.unlink()
-            print(f"removed {rel}")
-            removed += 1
 
     if incremental:
         _save_cache(cache_path, new_state)

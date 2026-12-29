@@ -72,6 +72,7 @@ these optional top-level functions; lanyon calls whichever ones exist, on
 every plugin, in load order (by filename within a directory):
 
 ```
+register(lanyon: Associations) -> None
 before_build(site: dict) -> dict | None
 register_filters(env: liquid.Environment) -> None
 before_render(site: dict, page: dict, body: str, path: Path) -> tuple[dict, str] | None
@@ -79,7 +80,9 @@ after_render(site: dict, page: dict, rendered: str, path: Path) -> str | None
 after_build(site: dict, out_root: Path) -> None
 ```
 
-- `before_build` runs once, after `_config.yml` is loaded - return a dict
+- `register` runs once, before any page is read - associate functions with
+  file types and front matter keys (see below).
+- `before_build` runs once, after `_config.yml` and all pages are read - return a dict
   to replace `site`.
 - `register_filters` runs once, after the Liquid environment is created -
   register custom filters/tags on it directly (see python-liquid's docs).
@@ -90,8 +93,8 @@ after_build(site: dict, out_root: Path) -> None
   else you want (a sitemap, an RSS feed, ...) under `out_root`, which
   already holds every published page, changed or not.
 
-See `example/demo-site/_plugins/demo.py` for a plugin exercising all
-five. Full docs/rationale in `lanyon/plugins.py`.
+See `example/demo-site/_plugins/demo.py` for a plugin exercising the
+other five. Full docs/rationale in `lanyon/plugins.py`.
 
 A plugin can only import the standard library plus what lanyon itself
 bundles (`python-liquid`, `PyYAML`) - the compiled binary has no `pip`
@@ -101,6 +104,65 @@ build. Plugins run with the same permissions as lanyon itself and are not
 sandboxed - only use ones you trust. Like `_layouts/`/`_includes/`, any
 change under `_plugins/` forces a full rebuild in incremental mode, since
 a hook can affect any page.
+
+### Handling file types
+
+Lanyon itself only renders Liquid, applies layouts and writes files. It
+doesn't know about Markdown or any other format: a plugin adds that by
+associating a function with a file extension.
+
+```python
+def register(lanyon):
+    lanyon.file_type(".md", to_html, output=".html")
+
+def to_html(content, page, site):
+    return my_markdown_engine(content)
+```
+
+With `output`, the plugin is a **converter**: `about.md` is written as
+`about.html`, and its `page.url` is `/about.html`. Each type has one
+converter. If several plugins register one, the last loaded wins, so a
+plugin in your own `_plugins/` can replace the engine of a shared one.
+
+Without `output`, the plugin is an **extension**, which changes the content
+but not its type:
+
+```python
+def register(lanyon):
+    lanyon.file_type(".md", expand_wiki_links)
+```
+
+Any number of extensions can share a type. They always run before its
+converter, whichever plugin loaded first, and otherwise in load order. Once
+converted, a file goes through the handlers of its new type. A `.md` file
+goes through:
+
+1. Liquid
+2. `.md` extensions
+3. the `.md` converter
+4. `.html` extensions
+5. its layout
+
+This applies to every text file of that type, with or without front matter.
+
+### Handling front matter keys
+
+A function can also be associated with a front matter key. It is called for
+every page that has the key, and changes `page` in place:
+
+```python
+def register(lanyon):
+    lanyon.front_matter("permalink", set_url)
+
+def set_url(value, page, site):
+    page["url"] = "/" + str(value).lstrip("/")
+```
+
+Setting `page["url"]` moves the page: `/about/` is written to
+`about/index.html`, and `/about` to `about.html`. These functions run before
+any page is rendered, so `site.pages` has the final URLs. The example above
+is a complete permalink plugin; it is in
+`example/demo-site/_plugins/permalink.py`.
 
 ### Plugins from git repositories
 
@@ -181,9 +243,9 @@ The same keys are set on `page` in every template, and replace front matter
 keys with the same names. Files without front matter are still templated, but
 aren't in the list; an empty front matter block is enough to add one.
 
-Differences from Jekyll: `permalink` is ignored, and `url` keeps the source
-file's extension (`about.md` is `/about.md`), because that is where lanyon
-writes the file.
+`url` has the extension the file is written with: `about.md` is `/about.md`,
+or `/about.html` with a plugin that converts Markdown. Unlike in Jekyll,
+`permalink` needs a plugin too (see "Handling front matter keys").
 
 In incremental builds, adding or removing a page or editing front matter
 rebuilds everything. Editing only a page's body rebuilds just that page, so
@@ -202,7 +264,7 @@ next full build.
   `{% include "header.html" %}`.
 - Anything else — templated as-is and written to the output with the same
   relative path/extension. A `.php` file stays a `.php` file; a `.txt` stays
-  a `.txt`. No file type is treated specially.
+  a `.txt`. No file type is treated specially unless a plugin handles it.
 - YAML front matter (`---` delimited block at the top of a file) is
   optional per file. If present, its keys are exposed as `page` in that
   file's template (and layout), and `layout:` is read from it. If absent,
@@ -223,6 +285,7 @@ src/
     config.py       # loads _config.yml
     frontmatter.py  # YAML front matter parsing
     plugins.py      # loads plugins and runs their hooks
+    associations.py # file type and front matter handlers from plugins
     pages.py        # page data and the site.pages list
     remote.py       # fetches plugin/theme git repositories
     site.py         # walks srcdir, applies templating/layouts/includes,
@@ -319,6 +382,7 @@ docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
 
 ## Known gaps / not yet built
 
+- No Markdown plugin yet, so `.md` files are published as Markdown.
 - No `_posts`/collections, no pagination.
 - No way to pin a plugin or theme to a tag or commit.
 - No `_data/` folder for structured non-page data.
