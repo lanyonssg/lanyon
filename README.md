@@ -30,8 +30,8 @@ lanyon -i srcdir/ -o builddir/ -I
 `-I`/`--incremental` keeps a small cache of each source file's mtime/size
 and only re-renders files that are new or changed since the last
 incremental build; files removed from srcdir are removed from builddir
-too. Any change to `_config.yml`, `_layouts/`, or `_includes/` forces a
-full rebuild, since lanyon doesn't track which pages depend on which
+too. Any change to `_config.yml`, `_layouts/`, `_includes/`, `_plugins/`,
+or a plugin/theme repository forces a full rebuild, since lanyon doesn't track which pages depend on which
 layout/include. Without `-I`, every run is a full rebuild (the original
 behaviour).
 
@@ -69,7 +69,7 @@ no recompilation, even for the compiled binary, since it still contains a
 full Python interpreter and just `importlib`s the file off disk (the same
 way discord.py loads cogs). A plugin is a plain module defining any of
 these optional top-level functions; lanyon calls whichever ones exist, on
-every plugin, in filename order:
+every plugin, in load order (by filename within a directory):
 
 ```
 before_build(site: dict) -> dict | None
@@ -102,10 +102,64 @@ sandboxed - only use ones you trust. Like `_layouts/`/`_includes/`, any
 change under `_plugins/` forces a full rebuild in incremental mode, since
 a hook can affect any page.
 
+### Plugins from git repositories
+
+List shared plugins in `_config.yml` by the URL of their git repository:
+
+```yaml
+plugins:
+  - https://github.com/lanyonssg/someplugin.git
+  - git@gitlab.example.com:team/otherplugin.git
+```
+
+Always give the full URL, ending in `.git`. Lanyon doesn't assume GitHub or
+any other host, so `lanyonssg/someplugin` is an error. `https://`, `http://`,
+`ssh://`, `git://`, `file://` and `git@host:path` URLs work, and a URL
+without a scheme (`github.com/lanyonssg/someplugin.git`) means `https://`.
+
+Every `.py` file at the top level of the repository is loaded as a plugin,
+except `setup.py` and `conftest.py`. Repositories load in the order listed,
+followed by the site's own `_plugins/`.
+
+## Themes
+
+A site can use one theme, set the same way:
+
+```yaml
+theme: https://github.com/lanyonssg/sometheme.git
+```
+
+Lanyon uses these directories from the theme repository, and ignores
+everything else in it:
+
+- `_layouts/` and `_includes/` - available to the site's pages as if they
+  were in srcdir.
+- `assets/` - templated and written to `assets/` in the output, like any
+  file in srcdir.
+
+A file at the same path in srcdir overrides the theme's, so you can replace
+a single layout, include or asset without forking the theme.
+
+## How plugin and theme repositories are fetched
+
+- This needs `git` on your `PATH` (the Docker image includes it). Private
+  repositories work if `git` can already access them without prompting for
+  a password. In Docker, `git@`/`ssh://` URLs need your SSH key and
+  `known_hosts` mounted into the container; for public repositories the
+  `https://` URL needs no setup.
+- Lanyon uses the latest commit on the default branch. It checks for new
+  commits once each time you run it; in watch mode, restart to pick them up.
+- Clones are kept in `~/.cache/lanyon/repos/` (or under `$XDG_CACHE_HOME`).
+  If a repository can't be reached, the build warns and uses that copy. If
+  there is no copy yet, the build fails.
+- Because updates are picked up automatically, whoever can push to a plugin
+  repository can run code on the machine that builds your site.
+
 ## Source directory conventions
 
 - `_config.yml` — site-wide variables, exposed to every template as `site`
-  (e.g. `name: asd` in the file becomes `{{ site.name }}`).
+  (e.g. `name: asd` in the file becomes `{{ site.name }}`). `plugins` and
+  `theme` are reserved for the settings described above.
 - `_layouts/` — optional. A file sets `layout: default` in its front matter
   to be wrapped by `_layouts/default.*`. Layouts insert the page via
   `{{ content }}` and can themselves chain to another layout.
@@ -133,6 +187,8 @@ src/
     cli.py          # argument parsing, entry point
     config.py       # loads _config.yml
     frontmatter.py  # YAML front matter parsing
+    plugins.py      # loads plugins and runs their hooks
+    remote.py       # fetches plugin/theme git repositories
     site.py         # walks srcdir, applies templating/layouts/includes,
                     #   incremental-build caching
     watch.py        # polls srcdir and rebuilds on change
@@ -153,6 +209,7 @@ example/demo-site/  # minimal working example (config, layout, include,
 ```
 pip install -e .
 python3 -m lanyon.cli -i example/demo-site -o /tmp/out
+python3 -m unittest discover tests
 ```
 
 ## Building the single-file binary
@@ -175,8 +232,8 @@ docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
   -v "$PWD/build:/site/build" lanyon -i /site/src -o /site/build
 ```
 
-The final image contains only the compiled binary (no Python, no pip
-packages), so running it is a faithful test of what end users get.
+The final image contains only the compiled binary and `git` (no Python, no
+pip packages), so running it is a faithful test of what end users get.
 
 For local dev — live rebuild + a dev server, no local install at all:
 
@@ -227,11 +284,12 @@ docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
 ## Known gaps / not yet built
 
 - No `_posts`/collections, no pagination.
+- No way to pin a plugin or theme to a tag or commit.
 - No `_data/` folder for structured non-page data.
 - No asset pipeline (Sass, bundling, etc.) — freeform files pass through
   Liquid only.
 - Watch mode polls (default every 0.5s) rather than using OS file-change
   notifications, to keep the single-file binary dependency-free.
 - Incremental builds invalidate the whole cache (full rebuild) on any
-  `_config.yml`/`_layouts/`/`_includes/` change, rather than tracking
+  `_config.yml`/`_layouts/`/`_includes/`/plugin/theme change, rather than tracking
   per-page dependencies.

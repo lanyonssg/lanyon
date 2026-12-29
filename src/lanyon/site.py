@@ -19,28 +19,33 @@ from .plugins import (
     run_before_render,
     run_register_filters,
 )
+from .remote import fetch, plugin_urls, theme_url
 
 LAYOUTS_DIR_NAME = "_layouts"
 INCLUDES_DIR_NAME = "_includes"
+ASSETS_DIR_NAME = "assets"
 CONFIG_FILE_NAME = "_config.yml"
+
+# Incremental-cache keys recording the commit of each plugin/theme repository.
+REMOTE_STATE_PREFIX = "_remote"
 
 MAX_LAYOUT_DEPTH = 10
 
 
-def is_excluded(path: Path, src_root: Path) -> bool:
+def is_excluded(rel_path: Path) -> bool:
     """Anything under a dir/file starting with `_` or `.` is not published directly.
 
     This is how _config.yml, _layouts/, _includes/, and any user-defined
     "private" folders (e.g. _drafts/) stay out of the output.
     """
-    for part in path.relative_to(src_root).parts:
+    for part in rel_path.parts:
         if part.startswith("_") or part.startswith("."):
             return True
     return False
 
 
 def _is_special(rel: str) -> bool:
-    """True for files that can affect *other* pages: config, layouts, includes, plugins.
+    """True for files that can affect *other* pages: config, layouts, includes, plugins, theme.
 
     A change to any of these invalidates the incremental cache entirely,
     since we don't track which pages depend on which layout/include, and a
@@ -49,24 +54,28 @@ def _is_special(rel: str) -> bool:
     if rel == CONFIG_FILE_NAME:
         return True
     head = rel.split("/", 1)[0]
-    return head in (LAYOUTS_DIR_NAME, INCLUDES_DIR_NAME, PLUGINS_DIR_NAME)
+    return head in (LAYOUTS_DIR_NAME, INCLUDES_DIR_NAME, PLUGINS_DIR_NAME, REMOTE_STATE_PREFIX)
 
 
-def resolve_layout_path(layouts_dir: Path, layout_name: str) -> Path | None:
-    candidate = layouts_dir / layout_name
-    if candidate.exists():
-        return candidate
-    # Allow `layout: default` to match `_layouts/default.html` etc.
-    matches = list(layouts_dir.glob(f"{layout_name}.*"))
-    return matches[0] if matches else None
+def resolve_layout_path(layouts_dirs: list[Path], layout_name: str) -> Path | None:
+    """Find a layout in the first of layouts_dirs that has it (the site's, then the theme's)."""
+    for layouts_dir in layouts_dirs:
+        candidate = layouts_dir / layout_name
+        if candidate.exists():
+            return candidate
+        # Allow `layout: default` to match `_layouts/default.html` etc.
+        matches = list(layouts_dir.glob(f"{layout_name}.*"))
+        if matches:
+            return matches[0]
+    return None
 
 
-def apply_layouts(env: Environment, layouts_dir: Path, content: str, layout_name: str, site: dict, page: dict) -> str:
+def apply_layouts(env: Environment, layouts_dirs: list[Path], content: str, layout_name: str, site: dict, page: dict) -> str:
     depth = 0
     while layout_name and depth < MAX_LAYOUT_DEPTH:
-        layout_path = resolve_layout_path(layouts_dir, layout_name)
+        layout_path = resolve_layout_path(layouts_dirs, layout_name)
         if layout_path is None:
-            print(f"WARNING: layout '{layout_name}' not found in {layouts_dir}, skipping")
+            print(f"WARNING: layout '{layout_name}' not found in {', '.join(map(str, layouts_dirs))}, skipping")
             break
 
         raw = layout_path.read_text(encoding="utf-8")
@@ -115,7 +124,7 @@ def _save_cache(cache_path: Path, state: dict) -> None:
     cache_path.write_text(json.dumps(state), encoding="utf-8")
 
 
-def _render_file(env: Environment, layouts_dir: Path, site: dict, path: Path, out_path: Path, plugins: list) -> None:
+def _render_file(env: Environment, layouts_dirs: list[Path], site: dict, path: Path, out_path: Path, plugins: list) -> None:
     try:
         raw = path.read_text(encoding="utf-8")
     except (UnicodeDecodeError, ValueError):
@@ -136,8 +145,8 @@ def _render_file(env: Environment, layouts_dir: Path, site: dict, path: Path, ou
 
     layout_name = front_matter.get("layout")
     if layout_name:
-        if layouts_dir.exists():
-            rendered = apply_layouts(env, layouts_dir, rendered, layout_name, site, front_matter)
+        if layouts_dirs:
+            rendered = apply_layouts(env, layouts_dirs, rendered, layout_name, site, front_matter)
         else:
             print(f"WARNING: {path} sets layout '{layout_name}' but {LAYOUTS_DIR_NAME}/ does not exist")
 
@@ -158,12 +167,17 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     each source file's mtime/size. On the next incremental build, only files that
     are new or changed since the cache was written are re-rendered, and
     files removed from the source tree are removed from the output. Any
-    change to `_config.yml`, `_layouts/`, `_includes/`, or `_plugins/` forces
-    a full rebuild, since lanyon doesn't track which pages depend on which
+    change to `_config.yml`, `_layouts/`, `_includes/`, `_plugins/`, or a
+    plugin/theme repository forces a full rebuild, since lanyon doesn't track which pages depend on which
     layout/include, and a plugin hook can touch anything.
 
-    Plugins: any `.py` file under `srcdir/_plugins/` is loaded and its hooks
-    run at the appropriate points (see lanyon/plugins.py for the hook API).
+    Plugins: any `.py` file under `srcdir/_plugins/`, or in a repository listed
+    under `plugins:` in _config.yml, is loaded and its hooks run at the
+    appropriate points (see lanyon/plugins.py for the hook API).
+
+    Theme: the repository named by `theme:` in _config.yml provides
+    `_layouts/`, `_includes/`, and `assets/`. A file at the same path in
+    srcdir overrides the theme's.
     """
     src_root = Path(src_dir).resolve()
     out_root = Path(out_dir).resolve()
@@ -175,28 +189,43 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
 
     cache_path = resolve_cache_path(src_root, out_root, cache_file)
 
-    plugins = load_plugins(src_root)
-
     site = load_site_config(src_root)
+    # Validate both settings before fetching anything.
+    urls, theme_repo = plugin_urls(site), theme_url(site)
+    plugin_checkouts = [fetch(url) for url in urls]
+    theme = fetch(theme_repo) if theme_repo else None
+
+    plugins = load_plugins(src_root, plugin_checkouts)
     site = run_before_build(plugins, site)
 
-    includes_dir = src_root / INCLUDES_DIR_NAME
-    layouts_dir = src_root / LAYOUTS_DIR_NAME
+    theme_dirs = (LAYOUTS_DIR_NAME, INCLUDES_DIR_NAME, ASSETS_DIR_NAME)
+    if theme and not any((theme.path / d).is_dir() for d in theme_dirs):
+        print(f"WARNING: theme repository {theme.name} has no {', '.join(theme_dirs)} directory")
 
-    loader = FileSystemLoader(str(includes_dir)) if includes_dir.exists() else None
+    # Searched in order, so the site's own files override the theme's.
+    roots = [src_root] + ([theme.path] if theme else [])
+    includes_dirs = [d for root in roots if (d := root / INCLUDES_DIR_NAME).is_dir()]
+    layouts_dirs = [d for root in roots if (d := root / LAYOUTS_DIR_NAME).is_dir()]
+
+    loader = FileSystemLoader(includes_dirs) if includes_dirs else None
     env = Environment(loader=loader)
     run_register_filters(plugins, env)
 
-    all_paths = [
-        p for p in sorted(src_root.rglob("*"))
+    all_files = {
+        str(p.relative_to(src_root)): p for p in sorted(src_root.rglob("*"))
         if p.is_file() and p.resolve() != cache_path
-    ]
+    }
+    if theme:
+        for path in sorted((theme.path / ASSETS_DIR_NAME).rglob("*")):
+            if path.is_file():
+                all_files.setdefault(str(path.relative_to(theme.path)), path)
 
     new_state = {}
-    for path in all_paths:
-        rel = str(path.relative_to(src_root))
+    for rel, path in all_files.items():
         st = path.stat()
         new_state[rel] = [st.st_mtime_ns, st.st_size]
+    for checkout in plugin_checkouts + ([theme] if theme else []):
+        new_state[f"{REMOTE_STATE_PREFIX}/{checkout.path.name}"] = checkout.commit
 
     old_state = _load_cache(cache_path) if incremental else {}
 
@@ -210,36 +239,35 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
 
     written = 0
     skipped = 0
-    for path in all_paths:
-        rel_path = path.relative_to(src_root)
-        rel = str(rel_path)
-        if is_excluded(path, src_root):
+    for rel, path in all_files.items():
+        if is_excluded(Path(rel)):
             continue
 
         if not full_rebuild and old_state.get(rel) == new_state.get(rel):
             skipped += 1
             continue
 
-        out_path = out_root / rel_path
+        out_path = out_root / rel
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        _render_file(env, layouts_dir, site, path, out_path, plugins)
+        _render_file(env, layouts_dirs, site, path, out_path, plugins)
         print(f"wrote   {rel}")
         written += 1
 
     removed = 0
-    if not full_rebuild:
-        for rel in set(old_state) - set(new_state):
-            if _is_special(rel) or any(part.startswith("_") or part.startswith(".") for part in Path(rel).parts):
-                continue
-            out_path = out_root / rel
-            if out_path.exists():
-                out_path.unlink()
-                print(f"removed {rel}")
-                removed += 1
+    # Also after a full rebuild, or switching themes would leave the old
+    # theme's assets behind. old_state is empty for a non-incremental build.
+    for rel in set(old_state) - set(new_state):
+        if is_excluded(Path(rel)):
+            continue
+        out_path = out_root / rel
+        if out_path.exists():
+            out_path.unlink()
+            print(f"removed {rel}")
+            removed += 1
 
     if incremental:
         _save_cache(cache_path, new_state)
         print(f"incremental build: {written} written, {skipped} unchanged, {removed} removed"
-              + (" (full rebuild - config/layout/include/plugin changed)" if full_rebuild else ""))
+              + (" (full rebuild - config/layout/include/plugin/theme changed)" if full_rebuild else ""))
 
     run_after_build(plugins, site, out_root)

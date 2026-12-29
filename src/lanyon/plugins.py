@@ -1,11 +1,19 @@
-"""Plugin loading: srcdir/_plugins/*.py, dynamically imported at build time.
+"""Plugin loading: Python files dynamically imported at build time.
+
+Plugins come from two places, loaded in this order:
+
+1. The git repositories listed under `plugins:` in _config.yml (see
+   lanyon/remote.py), in the order listed. Every top-level `.py` file in the
+   repository is a plugin, except setup.py and conftest.py.
+2. srcdir/_plugins/*.py. These come last, so a site's own plugins get the
+   final say over what the shared ones did.
 
 Mirrors discord.py's cog-loading model: lanyon itself never changes - a
 single build (and, for the distributed release, a single compiled binary)
 loads whatever plugin files it finds on disk at runtime. A plugin is a
 plain Python module that defines any of a handful of optional top-level
 functions (hooks); lanyon calls whichever ones exist, on every plugin, in
-filename order.
+load order (by filename within a directory).
 
 Hooks (all optional - define only the ones you need):
 
@@ -47,30 +55,43 @@ import importlib.util
 from pathlib import Path
 from types import ModuleType
 
+from .remote import Checkout
+
 PLUGINS_DIR_NAME = "_plugins"
 
+# Development files a plugin repository may have next to its plugins.
+NOT_PLUGINS = ("setup.py", "conftest.py")
 
-def load_plugins(src_root: Path) -> list[ModuleType]:
-    plugins_dir = src_root / PLUGINS_DIR_NAME
-    if not plugins_dir.is_dir():
-        return []
 
+def load_plugins(src_root: Path, checkouts: list[Checkout]) -> list[ModuleType]:
     modules = []
-    for path in sorted(plugins_dir.glob("*.py")):
-        spec = importlib.util.spec_from_file_location(f"lanyon_plugin.{path.stem}", path)
-        if spec is None or spec.loader is None:
-            print(f"WARNING: could not load plugin {path}, skipping")
-            continue
-        module = importlib.util.module_from_spec(spec)
-        try:
-            spec.loader.exec_module(module)
-        except Exception as exc:  # noqa: BLE001 - a broken plugin shouldn't crash the build
-            print(f"WARNING: plugin {path} raised on load: {exc}, skipping")
-            continue
-        modules.append(module)
-        print(f"plugin  {path.relative_to(src_root)}")
+    for checkout in checkouts:
+        paths = [p for p in sorted(checkout.path.glob("*.py")) if p.name not in NOT_PLUGINS]
+        if not paths:
+            print(f"WARNING: plugin repository {checkout.name} has no top-level .py files")
+        for path in paths:
+            modules += _load(path, f"{checkout.name}/{path.name}", f"lanyon_plugin.{checkout.name}.{path.stem}")
+
+    for path in sorted((src_root / PLUGINS_DIR_NAME).glob("*.py")):
+        modules += _load(path, f"{PLUGINS_DIR_NAME}/{path.name}", f"lanyon_plugin.{path.stem}")
 
     return modules
+
+
+def _load(path: Path, label: str, module_name: str) -> list[ModuleType]:
+    """Import one plugin file; an empty list if it is broken."""
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        print(f"WARNING: could not load plugin {path}, skipping")
+        return []
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except Exception as exc:  # noqa: BLE001 - a broken plugin shouldn't crash the build
+        print(f"WARNING: plugin {path} raised on load: {exc}, skipping")
+        return []
+    print(f"plugin  {label}")
+    return [module]
 
 
 def _call(plugin: ModuleType, hook_name: str, *args):
