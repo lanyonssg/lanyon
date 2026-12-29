@@ -4,8 +4,9 @@ Plugins come from three places, loaded in this order:
 
 1. The ones included with lanyon, which add Liquid functions such as
    snake_case (see lanyon/builtin/).
-2. The git repositories listed under `plugins:` in _config.yml (see
-   lanyon/remote.py), in the order listed. Every top-level `.py` file in the
+2. The git repositories listed under `plugins:` in _config.yml, in the order
+   listed, after any that those or the theme require in a _config.yml of
+   their own (see lanyon/remote.py). Every top-level `.py` file in the
    repository is a plugin, except setup.py and conftest.py.
 3. srcdir/_plugins/*.py. These come last, so a site's own plugins get the
    final say over what the shared ones did.
@@ -75,6 +76,7 @@ import liquid
 
 from . import builtin
 from .associations import Associations
+from .config import CONFIG_FILE_NAME
 from .remote import Checkout
 
 PLUGINS_DIR_NAME = "_plugins"
@@ -96,11 +98,17 @@ def load_plugins(src_root: Path, checkouts: list[Checkout]) -> list[ModuleType]:
     _add_package(PACKAGE, [])
 
     modules = list(builtin.PLUGINS)
+    labels = {PLUGINS_DIR_NAME}
     for checkout in checkouts:
         paths = [p for p in sorted(checkout.path.glob("*.py")) if p.name not in NOT_PLUGINS]
-        if not paths:
-            print(f"WARNING: plugin repository {checkout.name} has no top-level .py files")
-        modules += _load_dir(checkout.path, paths, checkout.name)
+        if not paths and not (checkout.path / CONFIG_FILE_NAME).is_file():
+            print(f"WARNING: plugin repository {checkout.name} has no top-level .py files or {CONFIG_FILE_NAME}")
+        # Repositories of different owners can have the same name.
+        label, n = checkout.name, 2
+        while label.replace(".", "_") in labels:
+            label, n = f"{checkout.name}-{n}", n + 1
+        labels.add(label.replace(".", "_"))
+        modules += _load_dir(checkout.path, paths, label)
 
     plugins_dir = src_root / PLUGINS_DIR_NAME
     modules += _load_dir(plugins_dir, sorted(plugins_dir.glob("*.py")), PLUGINS_DIR_NAME)

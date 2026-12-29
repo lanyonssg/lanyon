@@ -258,6 +258,29 @@ Every `.py` file at the top level of the repository is loaded as a plugin,
 except `setup.py` and `conftest.py`. Repositories load in the order listed,
 followed by the site's own `_plugins/`.
 
+### Plugins that require other plugins
+
+A plugin or theme repository can have its own `_config.yml`, listing the
+plugins it needs in the same way a site does. A site that uses it gets those
+too, without listing them. For example, a `wiki` plugin could be a repository
+with nothing in it but this `_config.yml`:
+
+```yaml
+plugins:
+  - https://github.com/lanyonssg/markdown-mistune.git
+  - https://github.com/lanyonssg/wikilinks.git
+```
+
+- `plugins` is the only setting used from that file.
+- Required plugins can require others.
+- A plugin that is required more than once loads once, even if one URL is
+  `https://` and another `git@`. Lanyon uses the URL listed closest to the site.
+- What a site lists loads after everything that is required, so the site's
+  choice wins, for example if both bring a Markdown converter. In the same way,
+  what a plugin lists wins over what those plugins require.
+- The build prints which plugin or theme required each one, and fails if one
+  can't be fetched.
+
 ## Built-in functions
 
 Pass a value into a function with `|`, and any arguments after a `:`:
@@ -315,13 +338,15 @@ A site can use one theme, set the same way:
 theme: https://github.com/lanyonssg/sometheme.git
 ```
 
-Lanyon uses these directories from the theme repository, and ignores
-everything else in it:
+Lanyon uses these from the theme repository, and ignores everything else in
+it:
 
 - `_layouts/` and `_includes/` - available to the site's pages as if they
   were in srcdir.
 - `assets/` - templated and written to `assets/` in the output, like any
   file in srcdir.
+- `plugins` in `_config.yml` - plugins the theme needs, which sites using it
+  then get too (see "Plugins that require other plugins").
 
 A file at the same path in srcdir overrides the theme's, so you can replace
 a single layout, include or asset without forking the theme.
@@ -343,7 +368,8 @@ and wikilinks plugins.
   If a repository can't be reached, the build warns and uses that copy. If
   there is no copy yet, the build fails.
 - Because updates are picked up automatically, whoever can push to a plugin
-  repository can run code on the machine that builds your site.
+  repository can run code on the machine that builds your site. So can whoever
+  can push to your theme, since a theme can require plugins.
 
 ## Pages, posts and other collections
 
