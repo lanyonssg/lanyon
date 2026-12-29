@@ -12,7 +12,7 @@ from .associations import Associations
 from .config import load_site_config
 from .data import DATA_DIR_NAME, load_data
 from .frontmatter import parse_front_matter
-from .page_collections import PAGES, collection_of, group_pages, load_collections
+from .page_collections import collection_of, group_pages, load_collections
 from .pages import default_output, make_page, output_path, page_url, pages_fingerprint, read_pages, sync_uri
 from .plugins import (
     PLUGINS_DIR_NAME,
@@ -232,11 +232,15 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
                 all_files.setdefault(str(path.relative_to(theme.path)), path)
 
     published = {rel: path for rel, path in all_files.items() if not is_excluded(Path(rel))}
-    # ... and what's in _posts/ and other collection folders, apart from hidden files.
-    published.update({
-        rel: path for rel, path in all_files.items()
-        if collection_of(rel, collections) != PAGES and not is_excluded(Path(*Path(rel).parts[1:]))
-    })
+    # ... and what's in collections, even if their directory is excluded, as _posts/ is.
+    for rel, path in all_files.items():
+        collection = collection_of(rel, collections)
+        if collection and not is_excluded(Path(*Path(rel).parts[len(collection.directory):])):
+            published[rel] = path
+    for collection in collections.values():
+        directory = src_root.joinpath(*collection.directory)
+        if not directory.is_dir():
+            print(f"WARNING: collection {collection.name} is empty, because there is no directory {directory}")
 
     # Plugins come first: a page's URL depends on what they do to its file type.
     plugins = load_plugins(src_root, plugin_checkouts)
@@ -277,7 +281,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     outputs = {}
     writers = {}
     for rel in published:
-        out_rel = default_output(rel, associations, collections, rel in pages)
+        out_rel = default_output(rel, associations, collection_of(rel, collections), rel in pages)
         if rel in pages:
             out_rel = output_path(pages[rel], out_rel)
         if out_rel in writers:

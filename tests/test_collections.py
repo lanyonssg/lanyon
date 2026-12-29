@@ -23,7 +23,7 @@ class CollectionsTest(SiteTest):
 
     def test_folder_decides(self):
         self.write({
-            "_config.yml": "collections: [recipes]",
+            "_config.yml": "collections: {posts: , recipes: }",
             "index.html": names("pages", "posts", "recipes", "all_pages"),
             "posts/index.html": FM,
             "_posts/a.html": "{{ page.collection }} {{ page.title }} {{ page.slug }}",  # no front matter
@@ -43,6 +43,78 @@ class CollectionsTest(SiteTest):
         self.assertEqual(self.outputs(), [
             "index.html", "posts/a.html", "posts/b-c.html", "posts/index.html", "posts/photo.png", "recipes/soup.html",
         ])
+
+    def test_nothing_is_a_collection_unless_defined(self):
+        self.write({"index.html": names("pages", "posts", "all_pages"), "_posts/a.html": FM, "posts/b.html": FM})
+        self.build()
+        self.assertEqual(self.read("index.html"), "b.html index.html ||b.html index.html ")
+        self.assertEqual(self.outputs(), ["index.html", "posts/b.html"])
+
+    def test_directory(self):
+        self.write({
+            "_config.yml": (
+                "collections:\n"
+                "  notes: {directory: Notes}\n"
+                "  some-collection: {directory: ./Notes/Run books/}\n"
+                "  private: {directory: _vault/Public}\n"
+                "  missing: {directory: notes/nope}\n"
+            ),
+            "index.html": names("pages", "notes", "some-collection", "private", "missing"),
+            "Notes/a.html": FM,
+            "Notes/Other/b.html": FM,
+            "Notes/Run books/sub/My Page.html": "{{ page.uri }} {{ page.title }} {{ page.collection }}",
+            "Notes/Run books/.obsidian/app.json": "{}",
+            "Notes/Run booksish/c.html": FM,
+            "NotesToo/d.html": FM,
+            "_vault/Public/e.html": FM,
+            "_vault/f.html": FM,
+        })
+        log = self.build()
+        self.assertEqual(self.read("index.html"), "d.html index.html |a.html b.html c.html |My Page.html |e.html |")
+        self.assertEqual(self.outputs(), [
+            "NotesToo/d.html", "index.html", "notes/a.html", "notes/b.html", "notes/c.html", "private/e.html",
+            "some-collection/My Page.html",
+        ])
+        self.assertEqual(self.read("some-collection/My Page.html"),
+                         "/some-collection/My%20Page.html My Page some-collection")
+        self.assertIn("collection missing is empty", log)
+        self.assertEqual(log.count("WARNING"), 1)
+
+    def test_loop_through_collections(self):
+        self.write({
+            "_config.yml": "collections:\n  posts:\n  docs: {directory: Notes/Docs}\n  empty: {directory: Notes}\n",
+            "index.html": FM + (
+                "{% for collection in site.collections %}{{ collection.name }} {{ collection.directory }}:"
+                "{% for page in collection.pages %} {{ page.uri }}{% endfor %};{% endfor %}"
+            ),
+            "_posts/2026-01-01-old.html": FM,
+            "_posts/2026-01-02-new.html": FM,
+            "Notes/Docs/d.html": FM,
+        })
+        self.build()
+        self.assertEqual(self.read("index.html"),
+                         "posts _posts: /posts/new.html /posts/old.html;docs Notes/Docs: /docs/d.html;empty Notes:;")
+
+        self.write({"_config.yml": ""})
+        self.build()
+        self.assertEqual(self.read("index.html"), "")
+
+    def test_defaults(self):
+        self.write({
+            "_config.yml": (
+                "collections:\n  docs:\n    directory: Docs\n    layout: doc\n    category: general\n"
+                "    tags: [x]\n    uri: '/{{ page.category }}/{{ page.slug }}'\n"
+            ),
+            "_layouts/doc.html": "[{{ content }}]",
+            "_plugins/p.py": "def before_build(site):\n    site['docs'][0]['tags'].append('y')\n",
+            "Docs/a.html": "{{ page.category }} {{ page.tags | join: ',' }}",
+            "Docs/b.html": "---\ncategory: own\nlayout:\n---\n{{ page.category }} {{ page.tags | join: ',' }}",
+            "c.html": FM + "{{ page.category }}",
+        })
+        self.build()
+        self.assertEqual(self.read("general/a.html"), "[general x,y]")
+        self.assertEqual(self.read("own/b.html"), "own x")
+        self.assertEqual(self.read("c.html"), "")
 
     def test_uri_setting(self):
         self.write({
@@ -77,7 +149,7 @@ class CollectionsTest(SiteTest):
         self.assertEqual(self.outputs(), ["blog/2026/01/A/index.html", "n/v1.2.html", "notes/up.html"])
 
     def test_same_uri_warns(self):
-        self.write({"_posts/a/x.html": FM, "_posts/b/x.html": FM})
+        self.write({"_config.yml": "collections: [posts]", "_posts/a/x.html": FM, "_posts/b/x.html": FM})
         self.assertIn("both written to posts/x.html", self.build())
 
     def test_snake_case(self):
@@ -87,6 +159,7 @@ class CollectionsTest(SiteTest):
     def test_newest_first(self):
         self.write({
             "index.html": names("posts") + "{% for p in site.posts limit: 1 %}{{ p.date | date: '%d %b %Y' }}{% endfor %}",
+            "_config.yml": "collections: [posts]",
             "_posts/undated.html": FM,
             "_posts/2026-01-05-e.html": FM,
             "_posts/2026-01-01-moved.html": "---\ndate: 2026-02-01\n---\n",
@@ -105,8 +178,12 @@ class CollectionsTest(SiteTest):
 
     def test_rejects_bad_config(self):
         self.write({"_posts/a.html": FM})
-        for config in ("collections: {a: {output: false}}", "collections: [a/b]", "collections: [_a]",
-                       "collections: [pages]", "collections: [layouts]", "collections: [data]", "collections: 5",
+        for config in ("collections: {a: 5}", "collections: [a/b]", "collections: [_a]",
+                       "collections: [pages]", "collections: [layouts]", "collections: {a: {directory: _plugins/x}}",
+                       "collections: {a: {directory: ../x}}", "collections: {a: {directory: /x}}",
+                       "collections: {a: {directory: .}}", "collections: {a: {directory: }}",
+                       "collections: {a: {directory: x}, b: {directory: ./x/}}",
+                       "collections: [data]", "collections: 5",
                        "collections: [name]\nname: x", "collections: {posts: {uri: 5}}",
                        "collections: {posts: {uri: '/{{ post.title | nope }}'}}"):
             self.write({"_config.yml": config})

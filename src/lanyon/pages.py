@@ -2,7 +2,7 @@
 
 A page is a published file with a front matter block (theme assets included),
 a file that a plugin converts to HTML, such as Markdown, or any text file in a
-collection's folder, such as _posts/.
+collection's directory.
 Lanyon generates these attributes for each one:
 
     name        filename, e.g. "about.md"
@@ -13,11 +13,12 @@ Lanyon generates these attributes for each one:
     dir         the directory part of uri, e.g. "/docs/"
     collection  see page_collections.py
     date        only if the filename starts with one, e.g. 2026-12-29-hello.md
-    slug        only in a collection's folder: the filename without date and
-                extension, e.g. "hello"
-    title       only in a collection's folder: made from the slug, e.g. "Hello"
+    slug        only in a collection: the filename without date and extension,
+                e.g. "hello"
+    title       only in a collection: made from the slug, e.g. "Hello"
 
-Front matter keys of the same name win, so `uri: /about/` moves the page. The
+Front matter keys of the same name win, and so do the defaults for them that
+the page's collection sets in _config.yml, so `uri: /about/` moves the page. The
 exception is `content`, which is always the source after the front matter,
 before rendering.
 
@@ -25,6 +26,7 @@ before rendering.
 its file type may have changed. A plugin can also set `uri` or `url`, which
 moves the page (see sync_uri and output_path).
 """
+import copy
 import hashlib
 import re
 from pathlib import Path, PurePath
@@ -34,7 +36,7 @@ from liquid import Environment
 
 from .associations import Associations
 from .frontmatter import DELIM, parse_front_matter
-from .page_collections import PAGES, URL_SAFE, collection_of, filename_date, render_uri, undated_name
+from .page_collections import PAGES, URL_SAFE, Collection, collection_of, filename_date, render_uri, undated_name
 
 
 def page_url(out_rel: str) -> str:
@@ -93,27 +95,27 @@ def make_page(rel: str, url: str, front_matter: dict, body: str) -> dict:
     }
 
 
-def default_output(rel: str, associations: Associations, collections: dict, is_page: bool) -> str:
+def default_output(rel: str, associations: Associations, collection: Collection | None, is_page: bool) -> str:
     """Where a source file is written unless something says otherwise, relative to builddir."""
-    collection = collection_of(rel, collections)
-    if collection == PAGES:
+    if collection is None:
         return associations.output_path(rel)
     # Flat: _posts/tech/2026-12-29-hello.md is posts/hello.html.
     name = undated_name(rel) if is_page else PurePath(rel).name
-    return f"{collection}/{associations.output_path(name)}"
+    return f"{collection.name}/{associations.output_path(name)}"
 
 
 def read_pages(
-    files: dict[str, Path], associations: Associations, collections: dict, env: Environment, site: dict,
+    files: dict[str, Path], associations: Associations, collections: dict[str, Collection], env: Environment,
+    site: dict,
 ) -> dict[str, dict]:
     """Read every page; returns {rel: page} sorted by filename.
 
-    env and site are for the collections' uri settings.
+    env and site are for the collections' uri templates.
     """
     pages = {}
     for rel, path in sorted(files.items(), key=lambda item: (PurePath(item[0]).name, item[0])):
         collection = collection_of(rel, collections)
-        needs_front_matter = collection == PAGES and not associations.becomes_html(rel)
+        needs_front_matter = collection is None and not associations.becomes_html(rel)
         # Only pages need reading in full, not every image on every build.
         with open(path, "rb") as f:
             if needs_front_matter and f.read(len(DELIM)) != DELIM.encode():
@@ -125,18 +127,22 @@ def read_pages(
         front_matter, body = parse_front_matter(raw)
         if needs_front_matter and body == raw:
             continue  # no front matter block, not even an empty one
-        page = make_page(rel, page_url(default_output(rel, associations, collections, True)), front_matter, body)
-        page.setdefault("collection", collection)
+        has_own_uri = "uri" in front_matter or "url" in front_matter
+        if collection:
+            # Copied, so a plugin changing one page's value doesn't change every page's.
+            front_matter = {**copy.deepcopy(collection.defaults), **front_matter}
+        page = make_page(rel, page_url(default_output(rel, associations, collection, True)), front_matter, body)
+        page.setdefault("collection", collection.name if collection else PAGES)
         if (day := filename_date(rel)) is not None:
             page.setdefault("date", day)
-        if collection != PAGES:
+        if collection:
             slug = PurePath(undated_name(rel)).stem
             page.setdefault("slug", slug)
             if page.get("title") is None:
                 page["title"] = " ".join(w[:1].upper() + w[1:] for w in re.split(r"[-_\s]+", slug) if w)
-            if collections[collection] and "uri" not in front_matter and "url" not in front_matter:
+            if collection.uri and not has_own_uri:
                 default = page["uri"]
-                page["uri"] = render_uri(env, collection, collections[collection], page, site)
+                page["uri"] = render_uri(env, collection, page, site)
                 sync_uri(page, default)
         pages[rel] = page
     return pages
