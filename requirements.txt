@@ -1,2 +1,2 @@
-python-liquid>=1.12,<3
+python-liquid>=2.0.1,<4
 PyYAML>=6.0

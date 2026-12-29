@@ -57,11 +57,47 @@ class PagesTest(SiteTest):
         self.assertEqual(self.read("index.html"), "About=/z/about.html;=/empty.txt;Home=/;")
 
     def test_page_attributes(self):
-        show = "{{ page.name }} {{ page.path }} {{ page.url }} {{ page.dir }}"
-        self.write({"d/a.html": f"---\nname: Bob\n---\n{show}", "d/plain.html": show})
+        show = "{{ page.name }} {{ page.path }} {{ page.uri }} {{ page.url }} {{ page.dir }}"
+        self.write({
+            "d/a.html": f"---\ntitle: A\n---\n{show}",
+            "d/plain.html": show,
+            "d/set.html": f"---\nname: Bob\npath: p\ndir: d\ncontent: ignored\n---\n{show}",
+        })
         self.build()
-        self.assertEqual(self.read("d/a.html"), "a.html d/a.html /d/a.html /d/")
-        self.assertEqual(self.read("d/plain.html"), "plain.html d/plain.html /d/plain.html /d/")
+        self.assertEqual(self.read("d/a.html"), "a.html d/a.html /d/a.html /d/a.html /d/")
+        self.assertEqual(self.read("d/plain.html"), "plain.html d/plain.html /d/plain.html /d/plain.html /d/")
+        self.assertEqual(self.read("d/set.html"), "Bob p /d/set.html /d/set.html d")
+
+    def test_front_matter_moves_a_page(self):
+        show = "---\n{{ page.uri }} {{ page.url }} {{ page.dir }}"
+        self.write({
+            "a.html": f"---\nuri: /about/\n{show}",
+            "b.html": f"---\nurl: team/us\n{show}",
+            "c.html": f"---\nuri: https://example.com/x\n{show}",
+            "d.html": f"---\nuri: /../../escape.html\n{show}",
+            "e.html": f"---\nuri:\n{show}",
+        })
+        self.assertEqual(self.build().count("invalid uri"), 3)
+        self.assertEqual(self.read("about/index.html"), "/about/ /about/ /about/")
+        self.assertEqual(self.read("team/us.html"), "/team/us /team/us /team/")
+        for name in "cde":
+            self.assertEqual(self.read(f"{name}.html"), f"/{name}.html /{name}.html /")
+        self.assertFalse((self.tmp / "escape.html").exists())
+
+    def test_plugins_move_a_page_by_uri_or_url(self):
+        self.write({
+            "_plugins/move.py": (
+                "def register(lanyon):\n"
+                "    lanyon.front_matter('to', lambda value, page, site: page.update(uri=value))\n"
+                "def before_build(site):\n"
+                "    site['pages'][1]['url'] = '/z/b.html'\n"
+            ),
+            "a.html": "---\nto: /y/a.html\n---\n{{ page.url }} {{ page.dir }}",
+            "b.html": "---\n---\n{{ page.uri }} {{ page.dir }}",
+        })
+        self.build()
+        self.assertEqual(self.read("y/a.html"), "/y/a.html /y/")
+        self.assertEqual(self.read("z/b.html"), "/z/b.html /z/")
 
     def test_plugins_can_look_pages_up_and_change_them(self):
         self.write({
@@ -80,6 +116,19 @@ class PagesTest(SiteTest):
         })
         self.build()
         self.assertEqual((self.read("a.md"), self.read("b.md")), ("/b.md", "/a.md"))
+
+    def test_plugin_filters_and_common_liquid(self):
+        self.write({
+            "_plugins/shout.py": "def register_filters(env):\n    env.filters['shout'] = lambda s, end='!': str(s).upper() + end\n    env.filters['up'] = env.filters['upcase']\n",
+            "_includes/x.html": "inc {{ page.title }}",
+            "a.html": (
+                "---\ntitle: hi\ntags: [b, a]\n---\n"
+                "{{ page.title | shout }} {{ page.title | shout: '?' }} {{ page.title | up }} {% include 'x.html' %} {% assign t = page.tags | sort %}{{ t | join: ',' }} "
+                "{% if page.nope %}no{% else %}{{ page.nope | default: 'yes' }}{% endif %} {{ '2026-01-02' | date: '%Y' }}"
+            ),
+        })
+        self.assertNotIn("WARNING", self.build())
+        self.assertEqual(self.read("a.html"), "HI! HI? HI inc hi a,b yes 2026")
 
     def test_incremental(self):
         self.write({"index.html": LIST, "a.html": "---\ntitle: A\n---\nx"})
