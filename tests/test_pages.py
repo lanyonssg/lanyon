@@ -81,6 +81,19 @@ class PagesTest(SiteTest):
         self.build()
         self.assertEqual((self.read("a.md"), self.read("b.md")), ("/b.md", "/a.md"))
 
+    def test_plugin_filters_and_common_liquid(self):
+        self.write({
+            "_plugins/shout.py": "def register_filters(env):\n    env.filters['shout'] = lambda s, end='!': str(s).upper() + end\n    env.filters['up'] = env.filters['upcase']\n",
+            "_includes/x.html": "inc {{ page.title }}",
+            "a.html": (
+                "---\ntitle: hi\ntags: [b, a]\n---\n"
+                "{{ page.title | shout }} {{ page.title | shout: '?' }} {{ page.title | up }} {% include 'x.html' %} {% assign t = page.tags | sort %}{{ t | join: ',' }} "
+                "{% if page.nope %}no{% else %}{{ page.nope | default: 'yes' }}{% endif %} {{ '2026-01-02' | date: '%Y' }}"
+            ),
+        })
+        self.assertNotIn("WARNING", self.build())
+        self.assertEqual(self.read("a.html"), "HI! HI? HI inc hi a,b yes 2026")
+
     def test_incremental(self):
         self.write({"index.html": LIST, "a.html": "---\ntitle: A\n---\nx"})
         self.build(incremental=True)
