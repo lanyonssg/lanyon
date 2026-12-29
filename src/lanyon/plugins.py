@@ -1,17 +1,31 @@
-"""Plugin loading: srcdir/_plugins/*.py, dynamically imported at build time.
+"""Plugin loading: Python files dynamically imported at build time.
+
+Plugins come from two places, loaded in this order:
+
+1. The git repositories listed under `plugins:` in _config.yml (see
+   lanyon/remote.py), in the order listed. Every top-level `.py` file in the
+   repository is a plugin, except setup.py and conftest.py.
+2. srcdir/_plugins/*.py. These come last, so a site's own plugins get the
+   final say over what the shared ones did.
 
 Mirrors discord.py's cog-loading model: lanyon itself never changes - a
 single build (and, for the distributed release, a single compiled binary)
 loads whatever plugin files it finds on disk at runtime. A plugin is a
 plain Python module that defines any of a handful of optional top-level
 functions (hooks); lanyon calls whichever ones exist, on every plugin, in
-filename order.
+load order (by filename within a directory).
 
 Hooks (all optional - define only the ones you need):
 
+    register(lanyon: Associations) -> None
+        Called once, before any page is read. Associate functions with file
+        types and front matter keys - see lanyon/associations.py.
+
     before_build(site: dict) -> dict | None
-        Called once, after _config.yml is loaded. Return a dict to replace
+        Called once, after _config.yml and all pages are read. Return a dict to replace
         `site` for the rest of the build, or None to leave it as-is.
+        site["pages"] lists every page (see lanyon/pages.py); changing a
+        page here changes how it is rendered.
 
     register_filters(env: liquid.Environment) -> None
         Called once, after the Liquid environment is created. Register
@@ -35,7 +49,9 @@ Hooks (all optional - define only the ones you need):
 
 A plugin can only import the standard library plus whatever lanyon itself
 already bundles (python-liquid, PyYAML): the compiled `lanyon` binary has
-no `pip` inside it to fetch anything else at runtime. A broken plugin
+no `pip` inside it to fetch anything else at runtime. A plugin that needs
+another library has to ship a copy in a subdirectory next to itself and
+import it relatively (`from .vendor import engine`). A broken plugin
 (raises on load, or raises from a hook) is skipped with a warning rather
 than failing the whole build - one bad plugin shouldn't take down the
 site.
@@ -44,33 +60,77 @@ Plugins run with the same permissions as lanyon itself and are not
 sandboxed. Only use plugins you trust.
 """
 import importlib.util
+import sys
 from pathlib import Path
 from types import ModuleType
 
+from .associations import Associations
+from .remote import Checkout
+
 PLUGINS_DIR_NAME = "_plugins"
+PACKAGE = "lanyon_plugin"  # parent package of every plugin module
+
+# Development files a plugin repository may have next to its plugins.
+NOT_PLUGINS = ("setup.py", "conftest.py")
 
 
-def load_plugins(src_root: Path) -> list[ModuleType]:
-    plugins_dir = src_root / PLUGINS_DIR_NAME
-    if not plugins_dir.is_dir():
-        return []
+def load_plugins(src_root: Path, checkouts: list[Checkout]) -> list[ModuleType]:
+    # Python would otherwise write _plugins/__pycache__ into srcdir, which the
+    # next incremental build (or watch mode) sees as a plugin change.
+    sys.dont_write_bytecode = True
+
+    # Forget the previous build's plugins, so watch mode picks up edits to
+    # the modules they import.
+    for name in [n for n in sys.modules if n.split(".")[0] == PACKAGE]:
+        del sys.modules[name]
+    _add_package(PACKAGE, [])
 
     modules = []
-    for path in sorted(plugins_dir.glob("*.py")):
-        spec = importlib.util.spec_from_file_location(f"lanyon_plugin.{path.stem}", path)
-        if spec is None or spec.loader is None:
-            print(f"WARNING: could not load plugin {path}, skipping")
-            continue
-        module = importlib.util.module_from_spec(spec)
-        try:
-            spec.loader.exec_module(module)
-        except Exception as exc:  # noqa: BLE001 - a broken plugin shouldn't crash the build
-            print(f"WARNING: plugin {path} raised on load: {exc}, skipping")
-            continue
-        modules.append(module)
-        print(f"plugin  {path.relative_to(src_root)}")
+    for checkout in checkouts:
+        paths = [p for p in sorted(checkout.path.glob("*.py")) if p.name not in NOT_PLUGINS]
+        if not paths:
+            print(f"WARNING: plugin repository {checkout.name} has no top-level .py files")
+        modules += _load_dir(checkout.path, paths, checkout.name)
 
+    plugins_dir = src_root / PLUGINS_DIR_NAME
+    modules += _load_dir(plugins_dir, sorted(plugins_dir.glob("*.py")), PLUGINS_DIR_NAME)
     return modules
+
+
+def _add_package(name: str, path: list[str]) -> None:
+    package = ModuleType(name)
+    package.__path__ = path
+    sys.modules[name] = package
+
+
+def _load_dir(directory: Path, paths: list[Path], label: str) -> list[ModuleType]:
+    # Each directory is its own package, so a plugin can import what it ships
+    # with (`from .vendor import engine`) without two plugins' copies of the
+    # same library getting mixed up.
+    package = f"{PACKAGE}.{label.replace('.', '_')}"
+    _add_package(package, [str(directory)])
+    modules = []
+    for path in paths:
+        modules += _load(path, f"{label}/{path.name}", f"{package}.{path.stem}")
+    return modules
+
+
+def _load(path: Path, label: str, module_name: str) -> list[ModuleType]:
+    """Import one plugin file; an empty list if it is broken."""
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        print(f"WARNING: could not load plugin {path}, skipping")
+        return []
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception as exc:  # noqa: BLE001 - a broken plugin shouldn't crash the build
+        print(f"WARNING: plugin {path} raised on load: {exc}, skipping")
+        del sys.modules[module_name]
+        return []
+    print(f"plugin  {label}")
+    return [module]
 
 
 def _call(plugin: ModuleType, hook_name: str, *args):
@@ -82,6 +142,14 @@ def _call(plugin: ModuleType, hook_name: str, *args):
     except Exception as exc:  # noqa: BLE001 - a broken hook shouldn't crash the build
         print(f"WARNING: plugin {plugin.__name__} hook {hook_name} raised: {exc}, ignoring")
         return None
+
+
+def run_register(plugins: list[ModuleType]) -> Associations:
+    associations = Associations()
+    for plugin in plugins:
+        associations.plugin = plugin.__name__.removeprefix(f"{PACKAGE}.")
+        _call(plugin, "register", associations)
+    return associations
 
 
 def run_before_build(plugins: list[ModuleType], site: dict) -> dict:

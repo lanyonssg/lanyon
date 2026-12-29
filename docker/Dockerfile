@@ -6,9 +6,10 @@
 #              metal, so building in Docker is a reproducible stand-in for
 #              that process (and a way to produce a Linux binary without
 #              installing Python/PyInstaller locally).
-#   runtime  - a minimal image containing *only* that compiled binary, so
-#              running this image is a faithful test of what end users get:
-#              no Python interpreter, no pip packages, just `lanyon`.
+#   runtime  - a minimal image containing only that compiled binary and git
+#              (which it runs to fetch plugins/themes), so running this
+#              image is a faithful test of what end users get: no Python
+#              interpreter, no pip packages.
 #
 # Build:  docker build -f docker/Dockerfile -t lanyon .
 # Run:    docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
@@ -51,6 +52,11 @@ FROM debian:bookworm-slim AS runtime
 # sits in Python's block buffer and never reaches `docker compose logs`
 # until the buffer fills or the process exits.
 ENV PYTHONUNBUFFERED=1
+
+# For `plugins:`/`theme:` repositories in _config.yml.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates git openssh-client \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /build/dist/lanyon /usr/local/bin/lanyon
 

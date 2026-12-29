@@ -1,0 +1,127 @@
+"""File type and front matter associations. Run: python3 -m unittest discover tests"""
+import shutil
+import unittest
+from pathlib import Path
+
+from test_pages import SiteTest
+
+PERMALINK = Path(__file__).parent.parent / "example/demo-site/_plugins/permalink.py"
+MARKDOWN = """
+def register(lanyon):
+    lanyon.file_type(".md", lambda content, page, site: "<p>" + content + "</p>", output=".html")
+"""
+
+
+class AssociationsTest(SiteTest):
+    def permalink_plugin(self):
+        (self.src / "_plugins").mkdir(parents=True, exist_ok=True)
+        shutil.copy(PERMALINK, self.src / "_plugins")
+
+    def test_converter(self):
+        self.write({
+            "_plugins/markdown.py": MARKDOWN,
+            "_layouts/default.html": "[{{ content }}]",
+            "a.md": "---\nlayout: default\n---\n{{ page.url }} {{ page.path }}",
+            "docs/index.md": "---\n---\n{{ page.url }}",
+            "plain.MD": "no front matter",
+            "b.txt": "text",
+        })
+        self.build()
+        self.assertEqual(self.read("a.html"), "[<p>/a.html a.md</p>]")
+        self.assertEqual(self.read("docs/index.html"), "<p>/docs/</p>")
+        self.assertEqual(self.read("plain.html"), "<p>no front matter</p>")
+        self.assertEqual(self.read("b.txt"), "text")
+        self.assertFalse((self.out / "a.md").exists())
+
+    def test_extensions_run_before_the_converter_then_the_output_types(self):
+        self.write({
+            "_plugins/a_markdown.py": MARKDOWN,
+            "_plugins/b_links.py": (
+                "def register(lanyon):\n"
+                "    lanyon.file_type('.html', lambda c, page, site: c + '!')\n"
+                "    lanyon.file_type('.md', lambda c, page, site: c.replace('[[B]]', site['pages'][1]['url']))\n"
+            ),
+            "a.md": "---\n---\n[[B]]",
+            "b.md": "---\n---\nb",
+        })
+        self.build()
+        self.assertEqual(self.read("a.html"), "<p>/b.html</p>!")
+
+    def test_last_converter_wins(self):
+        self.write({
+            "_plugins/a.py": MARKDOWN,
+            "_plugins/b.py": MARKDOWN.replace("p>", "div>"),
+            "a.md": "x",
+        })
+        self.assertIn("_plugins.b replaces _plugins.a for .md files", self.build())
+        self.assertEqual(self.read("a.html"), "<div>x</div>")
+
+    def test_broken_plugins_and_circular_converters_do_not_stop_the_build(self):
+        self.write({
+            "_plugins/a.py": (
+                "def register(lanyon):\n"
+                "    lanyon.file_type('.x', lambda c, page, site: c + 'y', output='.y')\n"
+                "    lanyon.file_type('.y', lambda c, page, site: c + 'x', output='.x')\n"
+                "    lanyon.file_type('.x', lambda c, page, site: 1 / 0)\n"
+                "    lanyon.file_type('md', None)\n"
+            ),
+            "a.x": "x",
+        })
+        log = self.build()
+        self.assertEqual(self.read("a.y"), "xy")
+        self.assertIn("division by zero", log)
+        self.assertIn("must be an extension", log)
+
+    def test_plugins_import_the_modules_they_ship(self):
+        plugin = "from .vendor import engine\n" + MARKDOWN.replace('"<p>" + content + "</p>"', "engine.VALUE")
+        self.write({"_plugins/markdown.py": plugin, "_plugins/vendor/engine.py": "VALUE = 'one'", "a.md": "x"})
+        self.build(incremental=True)
+        self.assertEqual(self.read("a.html"), "one")
+        # An edit is picked up by the next build in the same process (watch mode).
+        self.write({"_plugins/vendor/engine.py": "VALUE = 'second'"})
+        self.build(incremental=True)
+        self.assertEqual(self.read("a.html"), "second")
+
+    def test_permalink(self):
+        self.permalink_plugin()
+        self.write({
+            "_plugins/markdown.py": MARKDOWN,
+            "a.md": "---\npermalink: /about/\n---\n{{ page.url }} {{ page.dir }}",
+            "b.html": "---\npermalink: team\n---\nb",
+            "c.html": "---\npermalink: /feed.xml\n---\nc",
+            "d.html": "---\npermalink: /../../escape.html\n---\nd",
+            "e.html": "{% for p in site.pages %}{{ p.url }} {% endfor %}",
+        })
+        self.assertIn("invalid url", self.build())
+        self.assertEqual(self.read("about/index.html"), "<p>/about/ /about/</p>")
+        self.assertEqual(self.read("team.html"), "b")
+        self.assertEqual(self.read("feed.xml"), "c")
+        self.assertEqual(self.read("d.html"), "d")
+        self.assertIn("/about/ /team /feed.xml", self.read("e.html"))
+        self.assertFalse((self.tmp / "escape.html").exists())
+
+    def test_warns_when_two_files_share_an_output(self):
+        self.write({"_plugins/markdown.py": MARKDOWN, "a.md": "x", "a.html": "y"})
+        self.assertIn("both written to a.html", self.build())
+
+    def test_incremental_removes_old_outputs(self):
+        self.permalink_plugin()
+        self.write({"_plugins/markdown.py": MARKDOWN, "a.md": "---\npermalink: /one/\n---\na", "b.md": "b"})
+        self.build(incremental=True)
+        self.assertIn("0 written", self.build(incremental=True))
+
+        self.write({"a.md": "---\npermalink: /two/\n---\na"})
+        (self.src / "b.md").unlink()
+        self.build(incremental=True)
+        self.assertTrue((self.out / "two/index.html").exists())
+        self.assertFalse((self.out / "one/index.html").exists())
+        self.assertFalse((self.out / "b.html").exists())
+
+        # Without the plugins, the source files are published under their own names.
+        shutil.rmtree(self.src / "_plugins")
+        self.build(incremental=True)
+        self.assertEqual([p.name for p in self.out.rglob("*") if p.is_file()], ["a.md"])
+
+
+if __name__ == "__main__":
+    unittest.main()

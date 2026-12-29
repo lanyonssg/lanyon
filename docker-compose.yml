@@ -17,7 +17,7 @@
 # with the container and SRC can stay mounted read-only. To preserve it across `docker compose down`/`up`
 # instead - e.g. so a long content tree doesn't do a full rebuild every
 # time you restart - uncomment the `lanyon-cache` volume in both places
-# below.
+# below. Likewise `lanyon-repos`, to keep plugin/theme repositories.
 
 services:
   lanyon:
@@ -29,6 +29,7 @@ services:
       - ${SRC:-./example/demo-site}:/site/src:ro
       - ${OUT:-./build}:/site/build
       # - lanyon-cache:/tmp/lanyon
+      # - lanyon-repos:/root/.cache/lanyon
     ports:
       - "${PORT:-8000}:8000"
     command:
@@ -45,3 +46,4 @@ services:
 
 # volumes:
 #   lanyon-cache:
+#   lanyon-repos:

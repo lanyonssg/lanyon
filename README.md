@@ -30,8 +30,8 @@ lanyon -i srcdir/ -o builddir/ -I
 `-I`/`--incremental` keeps a small cache of each source file's mtime/size
 and only re-renders files that are new or changed since the last
 incremental build; files removed from srcdir are removed from builddir
-too. Any change to `_config.yml`, `_layouts/`, or `_includes/` forces a
-full rebuild, since lanyon doesn't track which pages depend on which
+too. Any change to `_config.yml`, `_layouts/`, `_includes/`, `_plugins/`,
+a plugin/theme repository, or any page's front matter forces a full rebuild, since lanyon doesn't track which pages depend on which
 layout/include. Without `-I`, every run is a full rebuild (the original
 behaviour).
 
@@ -69,9 +69,10 @@ no recompilation, even for the compiled binary, since it still contains a
 full Python interpreter and just `importlib`s the file off disk (the same
 way discord.py loads cogs). A plugin is a plain module defining any of
 these optional top-level functions; lanyon calls whichever ones exist, on
-every plugin, in filename order:
+every plugin, in load order (by filename within a directory):
 
 ```
+register(lanyon: Associations) -> None
 before_build(site: dict) -> dict | None
 register_filters(env: liquid.Environment) -> None
 before_render(site: dict, page: dict, body: str, path: Path) -> tuple[dict, str] | None
@@ -79,7 +80,9 @@ after_render(site: dict, page: dict, rendered: str, path: Path) -> str | None
 after_build(site: dict, out_root: Path) -> None
 ```
 
-- `before_build` runs once, after `_config.yml` is loaded - return a dict
+- `register` runs once, before any page is read - associate functions with
+  file types and front matter keys (see below).
+- `before_build` runs once, after `_config.yml` and all pages are read - return a dict
   to replace `site`.
 - `register_filters` runs once, after the Liquid environment is created -
   register custom filters/tags on it directly (see python-liquid's docs).
@@ -90,22 +93,175 @@ after_build(site: dict, out_root: Path) -> None
   else you want (a sitemap, an RSS feed, ...) under `out_root`, which
   already holds every published page, changed or not.
 
-See `example/demo-site/_plugins/demo.py` for a plugin exercising all
-five. Full docs/rationale in `lanyon/plugins.py`.
+See `example/demo-site/_plugins/demo.py` for a plugin exercising the
+other five. Full docs/rationale in `lanyon/plugins.py`.
 
 A plugin can only import the standard library plus what lanyon itself
 bundles (`python-liquid`, `PyYAML`) - the compiled binary has no `pip`
-inside it to fetch anything else at runtime. A broken plugin (raises on
+inside it to fetch anything else at runtime. A plugin that needs another
+library can ship a copy in a subdirectory and import it relatively, as in
+`from .vendor import engine`. This works for pure-Python libraries that
+import their own modules relatively. A broken plugin (raises on
 load or from a hook) is skipped with a warning rather than failing the
 build. Plugins run with the same permissions as lanyon itself and are not
 sandboxed - only use ones you trust. Like `_layouts/`/`_includes/`, any
 change under `_plugins/` forces a full rebuild in incremental mode, since
 a hook can affect any page.
 
+### Handling file types
+
+Lanyon itself only renders Liquid, applies layouts and writes files. It
+doesn't know about Markdown or any other format: a plugin adds that by
+associating a function with a file extension. For Markdown, use
+[markdown-mistune](https://github.com/lanyonssg/markdown-mistune), or write
+your own:
+
+```python
+def register(lanyon):
+    lanyon.file_type(".md", to_html, output=".html")
+
+def to_html(content, page, site):
+    return my_markdown_engine(content)
+```
+
+With `output`, the plugin is a **converter**: `about.md` is written as
+`about.html`, and its `page.url` is `/about.html`. Each type has one
+converter. If several plugins register one, the last loaded wins, so a
+plugin in your own `_plugins/` can replace the engine of a shared one.
+
+Without `output`, the plugin is an **extension**, which changes the content
+but not its type:
+
+```python
+def register(lanyon):
+    lanyon.file_type(".md", expand_wiki_links)
+```
+
+Any number of extensions can share a type. They always run before its
+converter, whichever plugin loaded first, and otherwise in load order. Once
+converted, a file goes through the handlers of its new type. A `.md` file
+goes through:
+
+1. Liquid
+2. `.md` extensions
+3. the `.md` converter
+4. `.html` extensions
+5. its layout
+
+This applies to every text file of that type, with or without front matter.
+
+### Handling front matter keys
+
+A function can also be associated with a front matter key. It is called for
+every page that has the key, and changes `page` in place:
+
+```python
+def register(lanyon):
+    lanyon.front_matter("permalink", set_url)
+
+def set_url(value, page, site):
+    page["url"] = "/" + str(value).lstrip("/")
+```
+
+Setting `page["url"]` moves the page: `/about/` is written to
+`about/index.html`, and `/about` to `about.html`. These functions run before
+any page is rendered, so `site.pages` has the final URLs. The example above
+is a complete permalink plugin; it is in
+`example/demo-site/_plugins/permalink.py`.
+
+### Plugins from git repositories
+
+List shared plugins in `_config.yml` by the URL of their git repository:
+
+```yaml
+plugins:
+  - https://github.com/lanyonssg/someplugin.git
+  - git@gitlab.example.com:team/otherplugin.git
+```
+
+Always give the full URL, ending in `.git`. Lanyon doesn't assume GitHub or
+any other host, so `lanyonssg/someplugin` is an error. `https://`, `http://`,
+`ssh://`, `git://`, `file://` and `git@host:path` URLs work, and a URL
+without a scheme (`github.com/lanyonssg/someplugin.git`) means `https://`.
+
+Every `.py` file at the top level of the repository is loaded as a plugin,
+except `setup.py` and `conftest.py`. Repositories load in the order listed,
+followed by the site's own `_plugins/`.
+
+## Themes
+
+A site can use one theme, set the same way:
+
+```yaml
+theme: https://github.com/lanyonssg/sometheme.git
+```
+
+Lanyon uses these directories from the theme repository, and ignores
+everything else in it:
+
+- `_layouts/` and `_includes/` - available to the site's pages as if they
+  were in srcdir.
+- `assets/` - templated and written to `assets/` in the output, like any
+  file in srcdir.
+
+A file at the same path in srcdir overrides the theme's, so you can replace
+a single layout, include or asset without forking the theme.
+
+## How plugin and theme repositories are fetched
+
+- This needs `git` on your `PATH` (the Docker image includes it). Private
+  repositories work if `git` can already access them without prompting for
+  a password. In Docker, `git@`/`ssh://` URLs need your SSH key and
+  `known_hosts` mounted into the container; for public repositories the
+  `https://` URL needs no setup.
+- Lanyon uses the latest commit on the default branch. It checks for new
+  commits once each time you run it; in watch mode, restart to pick them up.
+- Clones are kept in `~/.cache/lanyon/repos/` (or under `$XDG_CACHE_HOME`).
+  If a repository can't be reached, the build warns and uses that copy. If
+  there is no copy yet, the build fails.
+- Because updates are picked up automatically, whoever can push to a plugin
+  repository can run code on the machine that builds your site.
+
+## Listing pages with `site.pages`
+
+`site.pages` works as it does in Jekyll. It lists every published file that
+has front matter, sorted by filename, and is available to templates and (as
+`site["pages"]`) to every plugin hook:
+
+```liquid
+{% for p in site.pages %}
+  <a href="{{ p.url }}">{{ p.title }}</a>
+{% endfor %}
+```
+
+Each page has its front matter keys, plus:
+
+| Key | Example for `docs/about.html` |
+| --- | --- |
+| `url` | `/docs/about.html` (`docs/index.html` is `/docs/`) |
+| `path` | `docs/about.html` |
+| `name` | `about.html` |
+| `dir` | `/docs/` |
+| `content` | the source after the front matter, before rendering |
+
+The same keys are set on `page` in every template, and replace front matter
+keys with the same names. Files without front matter are still templated, but
+aren't in the list; an empty front matter block is enough to add one.
+
+`url` has the extension the file is written with: `about.md` is `/about.md`,
+or `/about.html` with a plugin that converts Markdown. Unlike in Jekyll,
+`permalink` needs a plugin too (see "Handling front matter keys").
+
+In incremental builds, adding or removing a page or editing front matter
+rebuilds everything. Editing only a page's body rebuilds just that page, so
+a page that prints another page's `content` can be out of date until the
+next full build.
+
 ## Source directory conventions
 
 - `_config.yml` — site-wide variables, exposed to every template as `site`
-  (e.g. `name: asd` in the file becomes `{{ site.name }}`).
+  (e.g. `name: asd` in the file becomes `{{ site.name }}`). `plugins`,
+  `theme` and `pages` are reserved for the features described above.
 - `_layouts/` — optional. A file sets `layout: default` in its front matter
   to be wrapped by `_layouts/default.*`. Layouts insert the page via
   `{{ content }}` and can themselves chain to another layout.
@@ -113,7 +269,7 @@ a hook can affect any page.
   `{% include "header.html" %}`.
 - Anything else — templated as-is and written to the output with the same
   relative path/extension. A `.php` file stays a `.php` file; a `.txt` stays
-  a `.txt`. No file type is treated specially.
+  a `.txt`. No file type is treated specially unless a plugin handles it.
 - YAML front matter (`---` delimited block at the top of a file) is
   optional per file. If present, its keys are exposed as `page` in that
   file's template (and layout), and `layout:` is read from it. If absent,
@@ -133,6 +289,10 @@ src/
     cli.py          # argument parsing, entry point
     config.py       # loads _config.yml
     frontmatter.py  # YAML front matter parsing
+    plugins.py      # loads plugins and runs their hooks
+    associations.py # file type and front matter handlers from plugins
+    pages.py        # page data and the site.pages list
+    remote.py       # fetches plugin/theme git repositories
     site.py         # walks srcdir, applies templating/layouts/includes,
                     #   incremental-build caching
     watch.py        # polls srcdir and rebuilds on change
@@ -153,6 +313,7 @@ example/demo-site/  # minimal working example (config, layout, include,
 ```
 pip install -e .
 python3 -m lanyon.cli -i example/demo-site -o /tmp/out
+python3 -m unittest discover tests
 ```
 
 ## Building the single-file binary
@@ -175,8 +336,8 @@ docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
   -v "$PWD/build:/site/build" lanyon -i /site/src -o /site/build
 ```
 
-The final image contains only the compiled binary (no Python, no pip
-packages), so running it is a faithful test of what end users get.
+The final image contains only the compiled binary and `git` (no Python, no
+pip packages), so running it is a faithful test of what end users get.
 
 For local dev — live rebuild + a dev server, no local install at all:
 
@@ -227,11 +388,12 @@ docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
 ## Known gaps / not yet built
 
 - No `_posts`/collections, no pagination.
+- No way to pin a plugin or theme to a tag or commit.
 - No `_data/` folder for structured non-page data.
 - No asset pipeline (Sass, bundling, etc.) — freeform files pass through
   Liquid only.
 - Watch mode polls (default every 0.5s) rather than using OS file-change
   notifications, to keep the single-file binary dependency-free.
 - Incremental builds invalidate the whole cache (full rebuild) on any
-  `_config.yml`/`_layouts/`/`_includes/` change, rather than tracking
+  `_config.yml`/`_layouts/`/`_includes/`/plugin/theme/front matter change, rather than tracking
   per-page dependencies.
