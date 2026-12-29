@@ -49,7 +49,9 @@ Hooks (all optional - define only the ones you need):
 
 A plugin can only import the standard library plus whatever lanyon itself
 already bundles (python-liquid, PyYAML): the compiled `lanyon` binary has
-no `pip` inside it to fetch anything else at runtime. A broken plugin
+no `pip` inside it to fetch anything else at runtime. A plugin that needs
+another library has to ship a copy in a subdirectory next to itself and
+import it relatively (`from .vendor import engine`). A broken plugin
 (raises on load, or raises from a hook) is skipped with a warning rather
 than failing the whole build - one bad plugin shouldn't take down the
 site.
@@ -66,6 +68,7 @@ from .associations import Associations
 from .remote import Checkout
 
 PLUGINS_DIR_NAME = "_plugins"
+PACKAGE = "lanyon_plugin"  # parent package of every plugin module
 
 # Development files a plugin repository may have next to its plugins.
 NOT_PLUGINS = ("setup.py", "conftest.py")
@@ -76,17 +79,39 @@ def load_plugins(src_root: Path, checkouts: list[Checkout]) -> list[ModuleType]:
     # next incremental build (or watch mode) sees as a plugin change.
     sys.dont_write_bytecode = True
 
+    # Forget the previous build's plugins, so watch mode picks up edits to
+    # the modules they import.
+    for name in [n for n in sys.modules if n.split(".")[0] == PACKAGE]:
+        del sys.modules[name]
+    _add_package(PACKAGE, [])
+
     modules = []
     for checkout in checkouts:
         paths = [p for p in sorted(checkout.path.glob("*.py")) if p.name not in NOT_PLUGINS]
         if not paths:
             print(f"WARNING: plugin repository {checkout.name} has no top-level .py files")
-        for path in paths:
-            modules += _load(path, f"{checkout.name}/{path.name}", f"lanyon_plugin.{checkout.name}.{path.stem}")
+        modules += _load_dir(checkout.path, paths, checkout.name)
 
-    for path in sorted((src_root / PLUGINS_DIR_NAME).glob("*.py")):
-        modules += _load(path, f"{PLUGINS_DIR_NAME}/{path.name}", f"lanyon_plugin.{path.stem}")
+    plugins_dir = src_root / PLUGINS_DIR_NAME
+    modules += _load_dir(plugins_dir, sorted(plugins_dir.glob("*.py")), PLUGINS_DIR_NAME)
+    return modules
 
+
+def _add_package(name: str, path: list[str]) -> None:
+    package = ModuleType(name)
+    package.__path__ = path
+    sys.modules[name] = package
+
+
+def _load_dir(directory: Path, paths: list[Path], label: str) -> list[ModuleType]:
+    # Each directory is its own package, so a plugin can import what it ships
+    # with (`from .vendor import engine`) without two plugins' copies of the
+    # same library getting mixed up.
+    package = f"{PACKAGE}.{label.replace('.', '_')}"
+    _add_package(package, [str(directory)])
+    modules = []
+    for path in paths:
+        modules += _load(path, f"{label}/{path.name}", f"{package}.{path.stem}")
     return modules
 
 
@@ -97,10 +122,12 @@ def _load(path: Path, label: str, module_name: str) -> list[ModuleType]:
         print(f"WARNING: could not load plugin {path}, skipping")
         return []
     module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
     try:
         spec.loader.exec_module(module)
     except Exception as exc:  # noqa: BLE001 - a broken plugin shouldn't crash the build
         print(f"WARNING: plugin {path} raised on load: {exc}, skipping")
+        del sys.modules[module_name]
         return []
     print(f"plugin  {label}")
     return [module]
@@ -120,7 +147,7 @@ def _call(plugin: ModuleType, hook_name: str, *args):
 def run_register(plugins: list[ModuleType]) -> Associations:
     associations = Associations()
     for plugin in plugins:
-        associations.plugin = plugin.__name__.removeprefix("lanyon_plugin.")
+        associations.plugin = plugin.__name__.removeprefix(f"{PACKAGE}.")
         _call(plugin, "register", associations)
     return associations
 

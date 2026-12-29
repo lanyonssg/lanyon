@@ -109,6 +109,16 @@ class BuildTest(unittest.TestCase):
         self.build()
         self.assertEqual(self.read("index.html"), "xbaL")
 
+    def test_each_plugin_repository_imports_its_own_modules(self):
+        plugin = "from .vendor import lib\ndef after_render(site, page, rendered, path):\n    return rendered + lib.V\n"
+        urls = [
+            self.repo(name, {"plugin.py": plugin, "vendor/lib.py": f"V = '{name}'"})
+            for name in ("a.b", "c-d")
+        ]
+        self.write(self.src, {"_config.yml": f"plugins: {urls}\n", "index.html": "x"})
+        self.build()
+        self.assertEqual(self.read("index.html"), "xa.bc-d")
+
     def test_theme_with_site_overrides(self):
         theme = self.repo("theme", {
             "README.md": "about the theme",

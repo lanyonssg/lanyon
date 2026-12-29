@@ -53,7 +53,7 @@ class AssociationsTest(SiteTest):
             "_plugins/b.py": MARKDOWN.replace("p>", "div>"),
             "a.md": "x",
         })
-        self.assertIn("b replaces a for .md files", self.build())
+        self.assertIn("_plugins.b replaces _plugins.a for .md files", self.build())
         self.assertEqual(self.read("a.html"), "<div>x</div>")
 
     def test_broken_plugins_and_circular_converters_do_not_stop_the_build(self):
@@ -71,6 +71,16 @@ class AssociationsTest(SiteTest):
         self.assertEqual(self.read("a.y"), "xy")
         self.assertIn("division by zero", log)
         self.assertIn("must be an extension", log)
+
+    def test_plugins_import_the_modules_they_ship(self):
+        plugin = "from .vendor import engine\n" + MARKDOWN.replace('"<p>" + content + "</p>"', "engine.VALUE")
+        self.write({"_plugins/markdown.py": plugin, "_plugins/vendor/engine.py": "VALUE = 'one'", "a.md": "x"})
+        self.build(incremental=True)
+        self.assertEqual(self.read("a.html"), "one")
+        # An edit is picked up by the next build in the same process (watch mode).
+        self.write({"_plugins/vendor/engine.py": "VALUE = 'second'"})
+        self.build(incremental=True)
+        self.assertEqual(self.read("a.html"), "second")
 
     def test_permalink(self):
         self.permalink_plugin()

@@ -98,7 +98,10 @@ other five. Full docs/rationale in `lanyon/plugins.py`.
 
 A plugin can only import the standard library plus what lanyon itself
 bundles (`python-liquid`, `PyYAML`) - the compiled binary has no `pip`
-inside it to fetch anything else at runtime. A broken plugin (raises on
+inside it to fetch anything else at runtime. A plugin that needs another
+library can ship a copy in a subdirectory and import it relatively, as in
+`from .vendor import engine`. This works for pure-Python libraries that
+import their own modules relatively. A broken plugin (raises on
 load or from a hook) is skipped with a warning rather than failing the
 build. Plugins run with the same permissions as lanyon itself and are not
 sandboxed - only use ones you trust. Like `_layouts/`/`_includes/`, any
