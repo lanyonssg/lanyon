@@ -163,9 +163,9 @@ def set_url(value, page, site):
     page["url"] = "/" + str(value).lstrip("/")
 ```
 
-Setting `page["url"]` moves the page: `/about/` is written to
+Setting `page["uri"]` or `page["url"]` moves the page: `/about/` is written to
 `about/index.html`, and `/about` to `about.html`. These functions run before
-any page is rendered, so `site.pages` has the final URLs. The example above
+any page is rendered, so `site.pages` and the other lists have the final URLs. The example above
 is a complete permalink plugin; it is in
 `example/demo-site/_plugins/permalink.py`.
 
@@ -222,35 +222,73 @@ a single layout, include or asset without forking the theme.
 - Because updates are picked up automatically, whoever can push to a plugin
   repository can run code on the machine that builds your site.
 
-## Listing pages with `site.pages`
+## Pages, posts and other collections
 
-`site.pages` works as it does in Jekyll. It lists every published file that
-has front matter, sorted by filename, and is available to templates and (as
-`site["pages"]`) to every plugin hook:
+Every published file that has front matter is a page, and every page is in
+one collection. `site.<collection>` lists its pages, in templates and (as
+`site["pages"]`) in every plugin hook:
 
 ```liquid
-{% for p in site.pages %}
-  <a href="{{ p.url }}">{{ p.title }}</a>
+{% for post in site.posts %}
+  <a href="{{ post.uri }}">{{ post.title }}</a> {{ post.date | date: "%d %b %Y" }}
 {% endfor %}
 ```
 
-Each page has its front matter keys, plus:
+Two collections are built in, `site.pages` and `site.posts`. Add your own in
+`_config.yml`:
+
+```yaml
+collections:
+  - recipes
+```
+
+A page's collection is decided by, in order:
+
+1. `collection: posts` in its front matter, wherever the file is.
+2. Its top-level folder: `posts/hello.md` is a post, `recipes/soup.md` is in
+   `site.recipes`. The folder's own index (`posts/index.html`) isn't, since
+   that is normally the page that lists the others.
+3. Otherwise, it is in `site.pages`.
+
+`site.pages` is sorted by filename. The other collections are sorted newest
+first by `date`, with undated pages last. `date` comes from front matter, or
+from a filename like `posts/2026-12-29-hello.md`.
+
+`site.all_pages` lists every page in every collection, sorted by filename.
+Use it for a sitemap, or in a plugin that looks pages up.
+
+Coming from Jekyll: the folder is `posts/`, not `_posts/` (folders starting
+with `_` are never published), posts don't need a date in their filename, and
+posts and collection pages are written like any other page, at the same path
+as their source.
+
+### Page data
+
+Each page has its front matter keys, plus these, which Lanyon generates:
 
 | Key | Example for `docs/about.html` |
 | --- | --- |
-| `url` | `/docs/about.html` (`docs/index.html` is `/docs/`) |
+| `uri` | `/docs/about.html` (`docs/index.html` is `/docs/`) |
+| `url` | the same as `uri`; the name Jekyll uses |
 | `path` | `docs/about.html` |
 | `name` | `about.html` |
 | `dir` | `/docs/` |
+| `collection` | `pages` |
+| `date` | only if the filename starts with a date |
 | `content` | the source after the front matter, before rendering |
 
-The same keys are set on `page` in every template, and replace front matter
-keys with the same names. Files without front matter are still templated, but
-aren't in the list; an empty front matter block is enough to add one.
+Front matter keys with the same names replace the generated ones, except
+`content`. Setting `uri` (or `url`) moves the page: `uri: /about/` writes it
+to `about/index.html`, and `uri: /about` to `about.html`. If a page sets
+both, `uri` is used. A `uri` must be a path within the site.
 
-`url` has the extension the file is written with: `about.md` is `/about.md`,
-or `/about.html` with a plugin that converts Markdown. Unlike in Jekyll,
-`permalink` needs a plugin too (see "Handling front matter keys").
+Files without front matter are still templated, with the same `page` keys
+except `collection` and `date`, but aren't in any list. An empty front matter
+block is enough to add one.
+
+`uri` has the extension the file is written with: `about.md` is `/about.md`,
+or `/about.html` with a plugin that converts Markdown. Jekyll's `permalink`
+key needs a plugin (see "Handling front matter keys").
 
 In incremental builds, adding or removing a page or editing front matter
 rebuilds everything. Editing only a page's body rebuilds just that page, so
@@ -261,7 +299,8 @@ next full build.
 
 - `_config.yml` — site-wide variables, exposed to every template as `site`
   (e.g. `name: asd` in the file becomes `{{ site.name }}`). `plugins`,
-  `theme` and `pages` are reserved for the features described above.
+  `theme`, `collections`, `pages`, `posts` and `all_pages` are reserved for
+  the features described above.
 - `_layouts/` — optional. A file sets `layout: default` in its front matter
   to be wrapped by `_layouts/default.*`. Layouts insert the page via
   `{{ content }}` and can themselves chain to another layout.
@@ -291,7 +330,8 @@ src/
     frontmatter.py  # YAML front matter parsing
     plugins.py      # loads plugins and runs their hooks
     associations.py # file type and front matter handlers from plugins
-    pages.py        # page data and the site.pages list
+    pages.py        # page data: front matter plus generated keys
+    page_collections.py # sorts pages into site.pages, site.posts, ...
     remote.py       # fetches plugin/theme git repositories
     site.py         # walks srcdir, applies templating/layouts/includes,
                     #   incremental-build caching
@@ -305,7 +345,7 @@ docker/
   Dockerfile.dockerignore # build-context excludes for the above
 docker-compose.yml  # incremental/watch/dev-server workflow
 example/demo-site/  # minimal working example (config, layout, include,
-                    # front-matter page, and a plain .php/.txt file)
+                    # front-matter page, posts, and a plain .php/.txt file)
 ```
 
 ## Development
@@ -387,7 +427,7 @@ docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
 
 ## Known gaps / not yet built
 
-- No `_posts`/collections, no pagination.
+- No pagination.
 - No way to pin a plugin or theme to a tag or commit.
 - No `_data/` folder for structured non-page data.
 - No asset pipeline (Sass, bundling, etc.) — freeform files pass through

@@ -92,7 +92,7 @@ class AssociationsTest(SiteTest):
             "d.html": "---\npermalink: /../../escape.html\n---\nd",
             "e.html": "{% for p in site.pages %}{{ p.url }} {% endfor %}",
         })
-        self.assertIn("invalid url", self.build())
+        self.assertIn("invalid uri", self.build())
         self.assertEqual(self.read("about/index.html"), "<p>/about/ /about/</p>")
         self.assertEqual(self.read("team.html"), "b")
         self.assertEqual(self.read("feed.xml"), "c")
