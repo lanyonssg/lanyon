@@ -1,27 +1,39 @@
-"""Page data: the `page` variable, and the `site.pages` list of every page.
+"""Page data: the `page` variable, and reading every page in the site.
 
-Follows Jekyll: a page is a published file with a front matter block (theme
-assets included), and `site.pages` is sorted by filename. Each page is its
-front matter plus these attributes, which win over front matter keys of the
-same name:
+A page is a published file with a front matter block (theme assets included),
+or any text file in a collection's folder, such as _posts/.
+Lanyon generates these attributes for each one:
 
-    content  the source after the front matter, before rendering
-    name     filename, e.g. "about.md"
-    path     path relative to srcdir, e.g. "docs/about.md"
-    url      where the page is served, e.g. "/docs/about.html"; "/docs/" for
-             docs/index.html
-    dir      the directory part of url, e.g. "/docs/"
+    name        filename, e.g. "about.md"
+    path        path relative to srcdir, e.g. "docs/about.md"
+    uri         where the page is served, and so where it is written, e.g.
+                "/docs/about.html"; "/docs/" for docs/index.html
+    url         the same as uri (Jekyll's name for it)
+    dir         the directory part of uri, e.g. "/docs/"
+    collection  see page_collections.py
+    date        only if the filename starts with one, e.g. 2026-12-29-hello.md
+    slug        only in a collection's folder: the filename without date and
+                extension, e.g. "hello"
+    title       only in a collection's folder: made from the slug, e.g. "Hello"
 
-`url` has the extension the file is written with, which a plugin converting
-its file type may have changed. A plugin can also set `url`, which moves the
-page (see output_path).
+Front matter keys of the same name win, so `uri: /about/` moves the page. The
+exception is `content`, which is always the source after the front matter,
+before rendering.
+
+`uri` has the extension the file is written with, which a plugin converting
+its file type may have changed. A plugin can also set `uri` or `url`, which
+moves the page (see sync_uri and output_path).
 """
 import hashlib
+import re
 from pathlib import Path, PurePath
 from urllib.parse import quote, unquote
 
+from liquid import Environment
+
 from .associations import Associations
 from .frontmatter import DELIM, parse_front_matter
+from .page_collections import PAGES, URL_SAFE, collection_of, filename_date, render_uri, undated_name
 
 
 def page_url(out_rel: str) -> str:
@@ -29,22 +41,27 @@ def page_url(out_rel: str) -> str:
     path = PurePath(out_rel).as_posix()
     if PurePath(out_rel).name in ("index.html", "index.htm"):
         path = path[:path.rfind("/") + 1]
-    return "/" + quote(path, safe="/!$&'()*+,;=:@~")
+    return "/" + quote(path, safe=URL_SAFE)
 
 
 def output_path(page: dict, default: str) -> str:
-    """Where to write a page, relative to builddir: default, unless a plugin changed its url."""
-    url = page.get("url")
-    if url == page_url(default):
+    """Where to write a page, relative to builddir: default, unless its uri was changed.
+
+    An unusable uri is reset to the default one, so links to the page work.
+    """
+    uri = page["uri"]
+    if uri == page_url(default):
         return default
-    path = unquote(str(url)).lstrip("/")
+    path = unquote(str(uri)).lstrip("/")
+    if not isinstance(uri, str) or "://" in uri or uri.startswith("//") or ".." in PurePath(path).parts:
+        print(f"WARNING: {page.get('path')} has invalid uri {uri!r}, writing it to {default}")
+        page["uri"] = page_url(default)
+        sync_uri(page, uri)
+        return default
     if path == "" or path.endswith("/"):
         path += "index.html"
-    elif not PurePath(path).suffix:
+    elif not re.fullmatch(r"\.[A-Za-z]\w*", PurePath(path).suffix):  # `/lanyon-1.2` has no extension
         path += ".html"  # `/about` is served from about.html, as in Jekyll
-    if url is None or ".." in PurePath(path).parts:
-        print(f"WARNING: {page.get('path')} has invalid url {url!r}, writing it to {default}")
-        return default
     return str(PurePath(path))
 
 
@@ -52,37 +69,79 @@ def url_dir(url: str) -> str:
     return url[:url.rfind("/") + 1]
 
 
+def sync_uri(page: dict, before: object) -> None:
+    """Make uri, url and dir agree after a plugin may have changed one; before is the old uri."""
+    uri = next((page[k] for k in ("uri", "url") if k in page and page[k] != before), before)
+    if page.get("dir") == url_dir(str(before)):  # not set by front matter or a plugin
+        page["dir"] = url_dir(str(uri))
+    page["uri"] = page["url"] = uri
+
+
 def make_page(rel: str, url: str, front_matter: dict, body: str) -> dict:
+    uri = front_matter.get("uri", front_matter.get("url", url))
+    if isinstance(uri, str) and "://" not in uri and not uri.startswith("/"):
+        uri = "/" + uri
     return {
-        **front_matter,
-        "content": body,
         "name": PurePath(rel).name,
         "path": PurePath(rel).as_posix(),
-        "url": url,
-        "dir": url_dir(url),
+        "dir": url_dir(str(uri)),
+        **front_matter,
+        "uri": uri,
+        "url": uri,
+        "content": body,
     }
 
 
-def read_pages(files: dict[str, Path], associations: Associations) -> dict[str, dict]:
-    """Read every file that has front matter; returns {rel: page} in site.pages order."""
+def default_output(rel: str, associations: Associations, collections: dict, is_page: bool) -> str:
+    """Where a source file is written unless something says otherwise, relative to builddir."""
+    collection = collection_of(rel, collections)
+    if collection == PAGES:
+        return associations.output_path(rel)
+    # Flat: _posts/tech/2026-12-29-hello.md is posts/hello.html.
+    name = undated_name(rel) if is_page else PurePath(rel).name
+    return f"{collection}/{associations.output_path(name)}"
+
+
+def read_pages(
+    files: dict[str, Path], associations: Associations, collections: dict, env: Environment, site: dict,
+) -> dict[str, dict]:
+    """Read every page; returns {rel: page} sorted by filename.
+
+    env and site are for the collections' uri settings.
+    """
     pages = {}
     for rel, path in sorted(files.items(), key=lambda item: (PurePath(item[0]).name, item[0])):
+        collection = collection_of(rel, collections)
         # Only pages need reading in full, not every image on every build.
         with open(path, "rb") as f:
-            if f.read(len(DELIM)) != DELIM.encode():
+            if collection == PAGES and f.read(len(DELIM)) != DELIM.encode():
                 continue
         try:
             raw = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
         front_matter, body = parse_front_matter(raw)
-        if body != raw:  # it had a front matter block, even if an empty one
-            pages[rel] = make_page(rel, page_url(associations.output_path(rel)), front_matter, body)
+        if collection == PAGES and body == raw:
+            continue  # no front matter block, not even an empty one
+        page = make_page(rel, page_url(default_output(rel, associations, collections, True)), front_matter, body)
+        page.setdefault("collection", collection)
+        if (day := filename_date(rel)) is not None:
+            page.setdefault("date", day)
+        if collection != PAGES:
+            slug = PurePath(undated_name(rel)).stem
+            page.setdefault("slug", slug)
+            if page.get("title") is None:
+                page["title"] = " ".join(w[:1].upper() + w[1:] for w in re.split(r"[-_\s]+", slug) if w)
+            if collections[collection] and "uri" not in front_matter and "url" not in front_matter:
+                default = page["uri"]
+                page["uri"] = render_uri(env, collection, collections[collection], page, site)
+                sync_uri(page, default)
+        pages[rel] = page
     return pages
 
 
 def pages_fingerprint(pages: dict[str, dict]) -> str:
-    """Hash of everything in site.pages except content.
+    """Hash of every page in the site except its content.
 
     Any page may list the others, so incremental builds start over when this
     changes. Content is left out, or every edit would be a full rebuild.

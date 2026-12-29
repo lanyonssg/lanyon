@@ -112,6 +112,15 @@ class BuiltinTest(SiteTest):
             "{{ data.d.day | jsonify }} {{ nope | jsonify }} {{ '</script>é' | jsonify }}": '"2026-12-09" null "<\\/script>é"',
         })
 
+    def test_in_uri_patterns_and_with_a_replaced_site(self):
+        self.write({
+            "_config.yml": "collections:\n  posts: {uri: '/{{ post.category | kebab_case }}/{{ post.title | slugify }}'}\n",
+            "_plugins/p.py": "def before_build(site):\n    return {**site, 'baseurl': '/blog'}\n",
+            "_posts/x.html": "---\ntitle: Phrases LikE This\ncategory: My Cat\n---\n{{ page.uri | relative_url }}",
+        })
+        self.assertNotIn("WARNING", self.build())
+        self.assertEqual(self.read("my-cat/phrases-like-this.html"), "/blog/my-cat/phrases-like-this")
+
     def test_a_site_can_replace_one(self):
         plugin = "def register_filters(env):\n    env.filters['snake_case'] = lambda s: 'mine'\n"
         self.check({"{{ 'A b' | snake_case }}": "mine"}, files={"_plugins/x.py": plugin})
