@@ -46,6 +46,18 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "single"):
             remote.theme_url({"theme": [url]})
 
+    def test_one_repository_by_different_urls(self):
+        same = {remote._same_repository(url) for url in (
+            "https://github.com/a/b.git", "https://token@GitHub.com:443/a/b.git",
+            "ssh://git@github.com/a/b.git", "ssh://git@github.com:22/a/b.git", "git@github.com:a/b.git",
+        )}
+        self.assertEqual(same, {"github.com/a/b.git"})
+        other = {remote._same_repository(url) for url in (
+            "https://gitlab.com/a/b.git", "https://github.com:8443/a/b.git", "https://github.com/c/b.git",
+        )}
+        self.assertEqual(len(other), 3)
+        self.assertFalse(same & other)
+
     def test_credentials_are_not_shown(self):
         with self.assertRaises(ValueError) as caught:
             remote.normalize_url("https://user:secret@github.com/a/b", "theme")
@@ -162,6 +174,63 @@ class BuildTest(unittest.TestCase):
         self.write(self.src, {"_config.yml": "color: red\n"})
         self.build(incremental=True)
         self.assertFalse((self.out / "assets/a.css").exists())
+
+    def test_required_plugins(self):
+        hook = "def after_render(site, page, rendered, path):\n    return rendered + '{}'\n"
+        # Each requires the next, and the last requires the first again.
+        deep = self.repo("deep", {"p.py": hook.format("d")})
+        shared = self.repo("shared", {"p.py": hook.format("s"), "_config.yml": f"plugins: ['{deep}']\n"})
+        listed = self.repo("listed", {"p.py": hook.format("l")})
+        wiki = self.repo("wiki", {"_config.yml": f"plugins: ['{shared}', '{listed}']\n"})
+        self.repo("deep", {"_config.yml": f"plugins: ['{wiki}']\n"})
+        extra = self.repo("extra", {"p.py": hook.format("t")})
+        theme = self.repo("theme", {
+            "_layouts/default.html": "{{ content }}",
+            "_config.yml": f"name: Theme\nplugins: ['{extra}', '{shared}']\n",
+        })
+        self.write(self.src, {
+            "_config.yml": f"theme: {theme}\nplugins: ['{listed}', '{wiki}']\n",
+            "_plugins/local.py": hook.format("L"),
+            "index.html": "x{{ site.name }}",
+        })
+        log = self.build(incremental=True)
+        self.assertEqual(self.read("index.html"), "xdtslL")
+        self.assertNotIn("WARNING", log)
+        self.assertIn("shared is required by theme", log)
+
+        # A new commit in a required plugin rebuilds pages.
+        self.assertIn("0 written", self.build(incremental=True))
+        self.repo("deep", {"p.py": hook.format("D")})
+        self.build(incremental=True)
+        self.assertEqual(self.read("index.html"), "xDtslL")
+
+        # A theme's requirements load for a site that lists no plugins.
+        self.write(self.src, {"_config.yml": f"theme: {theme}\n"})
+        self.build()
+        self.assertEqual(self.read("index.html"), "xlDtsL")
+
+    def test_broken_requirements_say_where_they_are(self):
+        for config, error in {
+            "plugins: [wikilinks]\n": "_config.yml in wiki: plugins: 'wikilinks' is not a full",
+            "plugins: x\n": "_config.yml in wiki: plugins must be a list",
+            "plugins: [\n": "_config.yml in wiki: ",
+            f"plugins: ['file://{self.tmp}/nope.git']\n": r"could not fetch .*nope.git.*\(required by wiki\)",
+        }.items():
+            with self.subTest(config):
+                url = self.repo("wiki", {"_config.yml": config})
+                self.write(self.src, {"_config.yml": f"plugins: ['{url}']\n"})
+                with self.assertRaisesRegex((ValueError, RuntimeError), "(?s)" + error):
+                    self.build()
+
+    def test_repositories_with_the_same_name(self):
+        plugin = "from .vendor import lib\ndef after_render(site, page, rendered, path):\n    return rendered + lib.V\n"
+        urls = [
+            self.repo(f"{owner}/markdown", {"plugin.py": plugin, "vendor/lib.py": f"V = '{owner}'"})
+            for owner in ("a", "b")
+        ]
+        self.write(self.src, {"_config.yml": f"plugins: {urls}\n", "index.html": "x"})
+        self.build()
+        self.assertEqual(self.read("index.html"), "xab")
 
     def test_theme_symlinks_do_not_leak_files(self):
         (self.tmp / "secret").write_text("hunter2")

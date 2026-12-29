@@ -7,6 +7,10 @@
 No host is assumed, so shorthand like `lanyonssg/someplugin` is an error.
 A URL without a scheme (`github.com/lanyonssg/someplugin.git`) means https.
 
+A plugin or theme repository can have a _config.yml of its own, with the same
+`plugins:` list, to require other plugins. See fetch_all for how they are
+ordered. Nothing else in that file is used.
+
 Each repository is shallow-cloned from its default branch into the user's
 cache dir, using the `git` found on PATH (and so whatever credentials it is
 already set up with). It is fetched once per lanyon process: every one-shot
@@ -22,6 +26,8 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
+from .config import CONFIG_FILE_NAME, load_site_config
 
 # An allowlist, because git also has transports that run arbitrary commands
 # (`ext::sh -c ...`).
@@ -53,8 +59,11 @@ def _redact(text: str) -> str:
     return re.sub(r"://[^/\s@]+@", "://", text)
 
 
-def normalize_url(value: object, key: str) -> str:
-    """Validate a repository URL from the config, adding https:// if it has no scheme."""
+def normalize_url(value: object, key: str, source: str = CONFIG_FILE_NAME) -> str:
+    """Validate a repository URL from the config, adding https:// if it has no scheme.
+
+    source is the config file it came from, for the error message.
+    """
     if isinstance(value, str):
         url = value.strip().rstrip("/")
         if url.endswith(".git"):
@@ -63,18 +72,30 @@ def normalize_url(value: object, key: str) -> str:
             if _BARE_URL.fullmatch(url):
                 return f"https://{url}"
     raise ValueError(
-        f"_config.yml: {key}: {_redact(repr(value))} is not a full git repository URL "
+        f"{source}: {key}: {_redact(repr(value))} is not a full git repository URL "
         "(expected something like https://github.com/lanyonssg/someplugin.git)"
     )
 
 
-def plugin_urls(config: dict) -> list[str]:
+def _same_repository(url: str) -> str:
+    """A key that is equal for the https, ssh and git@ URLs of one repository."""
+    if "://" in url:
+        scheme, rest = url.split("://", 1)
+        host, _, path = rest.partition("/")
+        host = host.rpartition("@")[2]
+        host = host.removesuffix({"https": ":443", "http": ":80", "ssh": ":22", "git": ":9418"}.get(scheme, ":"))
+    else:
+        host, _, path = url.rpartition("@")[2].partition(":")
+    return f"{host.lower()}/{path.lstrip('/')}"
+
+
+def plugin_urls(config: dict, source: str = CONFIG_FILE_NAME) -> list[str]:
     value = config.get("plugins")
     if value is None:
         return []
     if not isinstance(value, list):
-        raise ValueError("_config.yml: plugins must be a list of git repository URLs")
-    return list(dict.fromkeys(normalize_url(item, "plugins") for item in value))
+        raise ValueError(f"{source}: plugins must be a list of git repository URLs")
+    return list(dict.fromkeys(normalize_url(item, "plugins", source) for item in value))
 
 
 def theme_url(config: dict) -> str | None:
@@ -184,3 +205,54 @@ def fetch(url: str) -> Checkout:
     print(f"fetched {_redact(url)} ({commit[:7]})")
     _fetched[url] = Checkout(name, path, commit)
     return _fetched[url]
+
+
+def _required_urls(checkout: Checkout) -> list[str]:
+    source = f"{CONFIG_FILE_NAME} in {checkout.name}"
+    try:
+        config = load_site_config(checkout.path)
+    except Exception as exc:  # noqa: BLE001 - say which repository is broken
+        raise ValueError(f"{source}: {exc}") from None
+    return plugin_urls(config, source)
+
+
+def fetch_all(config: dict) -> tuple[list[Checkout], Checkout | None]:
+    """Fetch the site's plugins and theme, and every plugin those require.
+
+    Returns the plugins in load order, and the theme. What loads last wins
+    (the converter for a file type, a filter's name), so repositories closer to
+    the site load later: first the plugins required by required plugins, then
+    those the theme and the site's plugins require, then the site's own list.
+    A list's order is kept within each of those steps.
+
+    A repository that is listed more than once loads once, for the listing
+    closest to the site, whose URL is the one used. That also ends the search
+    when plugins require each other.
+    """
+    urls, theme_repo = plugin_urls(config), theme_url(config)  # validate both before fetching
+    theme = None
+    seen = set()
+    levels = []
+    wanted = [(url, None) for url in urls]
+    while wanted or not levels:
+        level = []
+        for url, parent in wanted:
+            key = _same_repository(url)
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                level.append(fetch(url))
+            except RuntimeError as exc:
+                if parent is None:
+                    raise
+                raise RuntimeError(f"{exc} (required by {parent})") from None
+            if parent is not None:
+                print(f"plugin repository {level[-1].name} is required by {parent}")
+        parents = list(level)
+        if not levels and theme_repo:
+            theme = fetch(theme_repo)
+            parents.insert(0, theme)
+        levels.append(level)
+        wanted = [(url, parent.name) for parent in parents for url in _required_urls(parent)]
+    return [checkout for level in reversed(levels) for checkout in level], theme

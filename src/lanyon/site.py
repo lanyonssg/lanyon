@@ -24,7 +24,7 @@ from .plugins import (
     run_register,
     run_register_filters,
 )
-from .remote import fetch, plugin_urls, theme_url
+from .remote import fetch_all
 
 LAYOUTS_DIR_NAME = "_layouts"
 INCLUDES_DIR_NAME = "_includes"
@@ -199,7 +199,8 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     plugin hook can touch anything.
 
     Plugins: any `.py` file under `srcdir/_plugins/`, or in a repository listed
-    under `plugins:` in _config.yml, is loaded and its hooks run at the
+    under `plugins:` in _config.yml (the site's, or that of a theme or plugin
+    it uses), is loaded and its hooks run at the
     appropriate points (see lanyon/plugins.py for the hook API).
 
     Theme: the repository named by `theme:` in _config.yml provides
@@ -219,9 +220,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     site = load_site_config(src_root)
     # Validate these settings before fetching anything.
     collections = load_collections(site)
-    urls, theme_repo = plugin_urls(site), theme_url(site)
-    plugin_checkouts = [fetch(url) for url in urls]
-    theme = fetch(theme_repo) if theme_repo else None
+    plugin_checkouts, theme = fetch_all(site)
 
     all_files = {
         str(p.relative_to(src_root)): p for p in sorted(src_root.rglob("*"))
