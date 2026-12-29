@@ -87,8 +87,8 @@ def apply_layouts(env: Environment, layouts_dirs: list[Path], content: str, layo
         raw = layout_path.read_text(encoding="utf-8")
         layout_fm, layout_body = parse_front_matter(raw)
 
-        template = env.from_string(layout_body)
-        content = template.render(site=site, page=page, layout=layout_fm, content=content)
+        template = env.parse(layout_body)
+        content = template.render({"site": site, "page": page, "layout": layout_fm, "content": content})
 
         layout_name = layout_fm.get("layout")
         depth += 1
@@ -151,8 +151,8 @@ def _render_file(
     front_matter, body = run_before_render(plugins, site, front_matter, body, path)
 
     try:
-        template = env.from_string(body)
-        rendered = template.render(site=site, page=front_matter)
+        template = env.parse(body)
+        rendered = template.render({"site": site, "page": front_matter})
     except Exception as exc:  # noqa: BLE001 - surface template errors, keep building
         print(f"WARNING: template error in {path}: {exc}")
         rendered = body

@@ -86,6 +86,9 @@ after_build(site: dict, out_root: Path) -> None
   to replace `site`.
 - `register_filters` runs once, after the Liquid environment is created -
   register custom filters/tags on it directly (see python-liquid's docs).
+  Filters take the value and any arguments, and work on every python-liquid
+  version lanyon supports. Custom tags have to be written for the version you
+  use (2.x or 3.x).
 - `before_render`/`after_render` run per file, before/after templating and
   layout application - return a value to override, or `None` to leave it
   as-is.
@@ -309,6 +312,9 @@ example/demo-site/  # minimal working example (config, layout, include,
 ```
 
 ## Development
+
+Lanyon supports python-liquid 2.0.1 to 3.x. python-liquid 3 needs Python 3.12,
+so older Pythons, including the 3.11 in the Docker build, get the latest 2.x.
 
 ```
 pip install -e .
