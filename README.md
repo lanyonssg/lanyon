@@ -30,7 +30,7 @@ lanyon -i srcdir/ -o builddir/ -I
 `-I`/`--incremental` keeps a small cache of each source file's mtime/size
 and only re-renders files that are new or changed since the last
 incremental build; files removed from srcdir are removed from builddir
-too. Any change to `_config.yml`, `_layouts/`, `_includes/`, `_plugins/`,
+too. Any change to `_config.yml`, `_data/`, `_layouts/`, `_includes/`, `_plugins/`,
 a plugin/theme repository, or any page's front matter forces a full rebuild, since lanyon doesn't track which pages depend on which
 layout/include. Without `-I`, every run is a full rebuild (the original
 behaviour).
@@ -295,12 +295,37 @@ rebuilds everything. Editing only a page's body rebuilds just that page, so
 a page that prints another page's `content` can be out of date until the
 next full build.
 
+## Data files
+
+Put data that isn't a page in YAML files under `_data/`, and use it in any
+page, layout or include as `data.<filename>`. With this in
+`_data/dataobject.yaml`:
+
+```yaml
+asd: qwe
+```
+
+`{{ data.dataobject.asd }}` outputs `qwe`. A file can also hold a list:
+
+```liquid
+{% for link in data.navigation %}
+  <a href="{{ link.url }}">{{ link.title }}</a>
+{% endfor %}
+```
+
+- Files end in `.yaml` or `.yml`. A file with invalid YAML fails the build.
+- Subdirectories nest: `_data/team/members.yaml` is `data.team.members`.
+- `site.data` is the same data, as in Jekyll. Plugins read it as
+  `site["data"]`, and can add to it in `before_build`.
+- In incremental builds, any change under `_data/` rebuilds everything.
+
 ## Source directory conventions
 
 - `_config.yml` — site-wide variables, exposed to every template as `site`
   (e.g. `name: asd` in the file becomes `{{ site.name }}`). `plugins`,
-  `theme`, `collections`, `pages`, `posts` and `all_pages` are reserved for
-  the features described above.
+  `theme`, `collections`, `pages`, `posts`, `all_pages` and `data` are
+  reserved for the features described above.
+- `_data/` — optional. YAML files exposed to every template as `data`.
 - `_layouts/` — optional. A file sets `layout: default` in its front matter
   to be wrapped by `_layouts/default.*`. Layouts insert the page via
   `{{ content }}` and can themselves chain to another layout.
@@ -327,6 +352,7 @@ src/
   lanyon/
     cli.py          # argument parsing, entry point
     config.py       # loads _config.yml
+    data.py         # loads _data/
     frontmatter.py  # YAML front matter parsing
     plugins.py      # loads plugins and runs their hooks
     associations.py # file type and front matter handlers from plugins
@@ -429,11 +455,10 @@ docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
 
 - No pagination.
 - No way to pin a plugin or theme to a tag or commit.
-- No `_data/` folder for structured non-page data.
 - No asset pipeline (Sass, bundling, etc.) — freeform files pass through
   Liquid only.
 - Watch mode polls (default every 0.5s) rather than using OS file-change
   notifications, to keep the single-file binary dependency-free.
 - Incremental builds invalidate the whole cache (full rebuild) on any
-  `_config.yml`/`_layouts/`/`_includes/`/plugin/theme/front matter change, rather than tracking
+  `_config.yml`/`_data/`/`_layouts/`/`_includes/`/plugin/theme/front matter change, rather than tracking
   per-page dependencies.

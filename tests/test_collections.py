@@ -55,7 +55,7 @@ class CollectionsTest(SiteTest):
 
     def test_rejects_bad_config(self):
         for config in ("collections: {a: {output: false}}", "collections: [a/b]", "collections: [_a]",
-                       "collections: [all_pages]", "collections: [name]\nname: x"):
+                       "collections: [all_pages]", "collections: [data]", "collections: [name]\nname: x"):
             self.write({"_config.yml": config})
             with self.subTest(config), self.assertRaises(ValueError):
                 self.build()

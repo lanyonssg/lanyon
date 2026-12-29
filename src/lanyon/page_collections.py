@@ -34,7 +34,7 @@ def collection_names(site: dict) -> list[str]:
     for name in configured:
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][\w-]*", name):
             raise ValueError(f"collection name {name!r} must be letters, digits, - and _, starting with a letter")
-        if name in site or name == ALL_PAGES:
+        if name in site or name in (ALL_PAGES, "data"):
             raise ValueError(f"collection {name!r} has the same name as another setting, so site.{name} would be ambiguous")
         if name not in names:
             names.append(name)
