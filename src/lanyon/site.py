@@ -38,6 +38,9 @@ PAGES_STATE_KEY = "_site.pages"
 
 MAX_LAYOUT_DEPTH = 10
 
+# Used, if it exists, by files converted to HTML that don't set `layout`.
+DEFAULT_LAYOUT = "default"
+
 
 def is_excluded(rel_path: Path) -> bool:
     """Anything under a dir/file starting with `_` or `.` is not published directly.
@@ -162,6 +165,10 @@ def _render_file(
     rendered = associations.convert(rel, rendered, front_matter, site)
 
     layout_name = front_matter.get("layout")
+    if "layout" not in front_matter and associations.becomes_html(rel):
+        # Converted Markdown is only a fragment of a page, so it needs a layout.
+        if resolve_layout_path(layouts_dirs, DEFAULT_LAYOUT):
+            layout_name = DEFAULT_LAYOUT
     if layout_name:
         if layouts_dirs:
             rendered = apply_layouts(env, layouts_dirs, rendered, layout_name, site, front_matter)

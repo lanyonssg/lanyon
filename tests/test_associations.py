@@ -22,16 +22,35 @@ class AssociationsTest(SiteTest):
             "_plugins/markdown.py": MARKDOWN,
             "_layouts/default.html": "[{{ content }}]",
             "a.md": "---\nlayout: default\n---\n{{ page.url }} {{ page.path }}",
-            "docs/index.md": "---\n---\n{{ page.url }}",
+            "docs/index.md": "---\nlayout: false\n---\n{{ page.url }}",
             "plain.MD": "no front matter",
             "b.txt": "text",
         })
         self.build()
         self.assertEqual(self.read("a.html"), "[<p>/a.html a.md</p>]")
         self.assertEqual(self.read("docs/index.html"), "<p>/docs/</p>")
-        self.assertEqual(self.read("plain.html"), "<p>no front matter</p>")
+        self.assertEqual(self.read("plain.html"), "[<p>no front matter</p>]")
         self.assertEqual(self.read("b.txt"), "text")
         self.assertFalse((self.out / "a.md").exists())
+
+    def test_converted_files_are_pages_without_front_matter(self):
+        self.write({
+            "_plugins/markdown.py": MARKDOWN + "    lanyon.file_type('.scss', lambda c, page, site: c, output='.css')\n",
+            "a.md": "words",
+            "list.html": "{% for p in site.pages %}{{ p.url }};{% endfor %}",
+            "style.scss": "a {}",
+        })
+        log = self.build()
+        self.assertEqual(self.read("list.html"), "/a.html;")
+        # There is no default layout, which is fine.
+        self.assertEqual(self.read("a.html"), "<p>words</p>")
+        self.assertNotIn("WARNING", log)
+
+        self.write({"_layouts/default.html": "[{{ content }}]"})
+        self.build()
+        self.assertEqual(self.read("a.html"), "[<p>words</p>]")
+        self.assertEqual(self.read("style.css"), "a {}")
+        self.assertEqual(self.read("list.html"), "/a.html;")
 
     def test_extensions_run_before_the_converter_then_the_output_types(self):
         self.write({

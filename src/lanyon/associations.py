@@ -69,6 +69,11 @@ class Associations:
         types = self._types(PurePath(rel).suffix)
         return str(PurePath(rel).with_suffix(types[-1])) if len(types) > 1 else rel
 
+    def becomes_html(self, rel: str) -> bool:
+        """True for a file that a plugin converts to HTML, such as Markdown."""
+        types = self._types(PurePath(rel).suffix)
+        return len(types) > 1 and types[-1] == ".html"
+
     def convert(self, rel: str, content: str, page: dict, site: dict) -> str:
         types = self._types(PurePath(rel).suffix)
         for i, file_type in enumerate(types):
