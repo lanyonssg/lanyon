@@ -1,0 +1,5 @@
+name: Bland Example
+theme: https://github.com/lanyonssg/bland-theme.git
+plugins:
+  - https://github.com/lanyonssg/markdown-mistune.git
+  - https://github.com/lanyonssg/wikilinks.git
