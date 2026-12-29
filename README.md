@@ -405,7 +405,22 @@ Two lists always exist:
 - `site.all_pages` also has the ones in collections. Use it for a sitemap, or
   in a plugin that looks pages up.
 
-Both are sorted by filename. Collections are sorted newest first by `date`,
+To go through every collection, use `site.collections`, which has them in the
+order they are defined:
+
+```liquid
+{% for collection in site.collections %}
+  <h2>{{ collection.name }}</h2>
+  {% for page in collection.pages %}
+    <a href="{{ page.uri }}">{{ page.title }}</a>
+  {% endfor %}
+{% endfor %}
+```
+
+Each one has a `name`, a `directory` and its `pages`, so `collection.pages` is
+the same list as `site.posts` when `collection.name` is `posts`.
+
+`site.pages` and `site.all_pages` are sorted by filename. Collections are sorted newest first by `date`,
 with undated pages last. `date` comes from front matter, or from a filename
 like `2026-12-29-hello.md`.
 

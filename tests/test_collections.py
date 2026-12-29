@@ -80,6 +80,25 @@ class CollectionsTest(SiteTest):
         self.assertIn("collection missing is empty", log)
         self.assertEqual(log.count("WARNING"), 1)
 
+    def test_loop_through_collections(self):
+        self.write({
+            "_config.yml": "collections:\n  posts:\n  docs: {directory: Notes/Docs}\n  empty: {directory: Notes}\n",
+            "index.html": FM + (
+                "{% for collection in site.collections %}{{ collection.name }} {{ collection.directory }}:"
+                "{% for page in collection.pages %} {{ page.uri }}{% endfor %};{% endfor %}"
+            ),
+            "_posts/2026-01-01-old.html": FM,
+            "_posts/2026-01-02-new.html": FM,
+            "Notes/Docs/d.html": FM,
+        })
+        self.build()
+        self.assertEqual(self.read("index.html"),
+                         "posts _posts: /posts/new.html /posts/old.html;docs Notes/Docs: /docs/d.html;empty Notes:;")
+
+        self.write({"_config.yml": ""})
+        self.build()
+        self.assertEqual(self.read("index.html"), "")
+
     def test_defaults(self):
         self.write({
             "_config.yml": (

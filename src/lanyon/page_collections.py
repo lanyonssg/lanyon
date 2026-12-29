@@ -27,6 +27,9 @@ Every page is in exactly one collection. Those outside every collection's
 directory are in site.pages, and site.all_pages has every page. Both are
 sorted by filename. The others are sorted newest first, with undated pages
 last.
+
+site.collections lists the collections themselves, in _config.yml order. Each
+has a `name`, a `directory` and its `pages`, the same list as site.<name>.
 """
 import re
 from dataclasses import dataclass, field
@@ -151,11 +154,17 @@ def _sort_date(page: dict) -> datetime:
 
 
 def group_pages(pages: dict[str, dict], collections: dict[str, Collection]) -> dict[str, list[dict]]:
-    """Split {rel: page}, already in site.pages order, into {collection name: pages}."""
+    """The lists of pages in `site`, given {rel: page} in site.pages order.
+
+    This includes `collections`, which replaces the setting of that name.
+    """
     groups = {name: [] for name in (PAGES, *collections)}
     for rel, page in pages.items():
         collection = collection_of(rel, collections)
         groups[collection.name if collection else PAGES].append(page)
     for name in collections:
         groups[name].sort(key=_sort_date, reverse=True)  # stable: ties stay in filename order
-    return {**groups, ALL_PAGES: list(pages.values())}
+    listing = [
+        {"name": c.name, "directory": "/".join(c.directory), "pages": groups[c.name]} for c in collections.values()
+    ]
+    return {**groups, ALL_PAGES: list(pages.values()), "collections": listing}
