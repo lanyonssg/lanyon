@@ -30,7 +30,10 @@ Hooks (all optional - define only the ones you need):
     register_filters(env: liquid.Environment) -> None
         Called once, after the Liquid environment is created. Register
         custom filters/tags on `env` directly - see python-liquid's own
-        docs (e.g. `env.filters["slugify"] = my_slugify`).
+        docs (e.g. `env.filters["slugify"] = my_slugify`). A filter is
+        called with the value and any arguments, whichever python-liquid
+        version lanyon runs on. Custom tags are written differently for
+        python-liquid 2 and 3.
 
     before_render(site: dict, page: dict, body: str, path: Path) -> tuple[dict, str] | None
         Called per file, before Liquid rendering. Return (page, body) to
@@ -60,9 +63,13 @@ Plugins run with the same permissions as lanyon itself and are not
 sandboxed. Only use plugins you trust.
 """
 import importlib.util
+import inspect
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Callable
+
+import liquid
 
 from .associations import Associations
 from .remote import Checkout
@@ -161,8 +168,27 @@ def run_before_build(plugins: list[ModuleType], site: dict) -> dict:
 
 
 def run_register_filters(plugins: list[ModuleType], env) -> None:
+    before = dict(env.filters)
     for plugin in plugins:
         _call(plugin, "register_filters", env)
+    if hasattr(liquid, "FilterContext"):  # python-liquid 3 or later
+        for name, func in env.filters.items():
+            if func is not before.get(name):
+                env.filters[name] = _without_context(func)
+
+
+def _without_context(func: Callable) -> Callable:
+    """Adapt a plugin's filter to python-liquid 3, which passes a context first.
+
+    A filter whose first parameter is named `context`, as in all the built-in
+    ones, is written for python-liquid 3 and is left alone.
+    """
+    try:
+        if next(iter(inspect.signature(func).parameters), None) == "context":
+            return func
+    except (TypeError, ValueError):
+        pass  # some C functions have no signature
+    return lambda context, *args, **kwargs: func(*args, **kwargs)
 
 
 def run_before_render(plugins: list[ModuleType], site: dict, page: dict, body: str, path: Path) -> tuple[dict, str]:
