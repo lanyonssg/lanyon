@@ -13,7 +13,7 @@
 #
 # Build:  docker build -f docker/Dockerfile -t lanyon .
 # Run:    docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
-#           -v "$PWD/build:/site/build" lanyon -i /site/src -o /site/build
+#           -v "$PWD/build:/site/build" lanyon
 #
 # Build context is the repo root (run these commands from there), since
 # this Dockerfile COPYs src/ paths relative to the top level, not ./docker.
@@ -61,4 +61,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=builder /build/dist/lanyon /usr/local/bin/lanyon
 
 WORKDIR /site
-ENTRYPOINT ["lanyon"]
+# Defaults that make mounting the directories enough. Arguments given to the
+# container come after these, and the last one wins, so -i, -o and --host can
+# still be overridden.
+ENTRYPOINT ["lanyon", "-i", "/site/src", "-o", "/site/build", "--host", "0.0.0.0"]
+# Stop with Ctrl-C's signal: as PID 1, lanyon would ignore SIGTERM and take
+# 10 seconds to be killed.
+STOPSIGNAL SIGINT
