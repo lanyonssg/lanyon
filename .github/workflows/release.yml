@@ -42,7 +42,11 @@ jobs:
         run: pip install -r requirements.txt pyinstaller
 
       - name: Build binary
-        run: pyinstaller --onefile --name lanyon src/lanyon_entry.py
+        run: pyinstaller lanyon.spec
+
+      # The Docker build runs the same check, without the repository.
+      - name: Check that plugins load
+        run: python scripts/check_binary.py dist/lanyon https://github.com/lanyonssg/table-of-contents.git
 
       - name: Rename artifact
         run: mv dist/lanyon dist/lanyon-linux-${{ matrix.arch }}

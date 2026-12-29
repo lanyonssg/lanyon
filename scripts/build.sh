@@ -13,7 +13,8 @@ source .build-venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt pyinstaller
 
-pyinstaller --onefile --name lanyon src/lanyon_entry.py
+pyinstaller --noconfirm lanyon.spec
+python scripts/check_binary.py dist/lanyon
 
 deactivate
 echo ""
