@@ -21,6 +21,24 @@ LLM to rewrite it before pushing it.
 lanyon -i srcdir/ -o builddir/
 ```
 
+### The smallest site
+
+A site can be two files. `_config.yml` names a theme and a Markdown plugin:
+
+```yaml
+theme: https://github.com/lanyonssg/bland-theme.git
+plugins:
+  - https://github.com/lanyonssg/markdown-mistune.git
+```
+
+`index.md` has some words, with no front matter:
+
+```markdown
+Hello from Lanyon.
+```
+
+This one is in `example/minimal-site`.
+
 ### Incremental builds
 
 ```
@@ -152,6 +170,8 @@ goes through:
 5. its layout
 
 This applies to every text file of that type, with or without front matter.
+A file converted to `.html` that doesn't set `layout` uses the `default`
+layout, if the site or its theme has one. Set `layout: false` for none.
 
 ### Handling front matter keys
 
@@ -292,8 +312,8 @@ templates and (as `site["pages"]`) in every plugin hook:
 - `site.posts` has everything in `_posts/`, newest first by `date`, with
   undated posts last. `date` comes from front matter, or from a filename like
   `_posts/2026-12-29-hello.md`.
-- `site.pages` has every other published file that has front matter, sorted
-  by filename.
+- `site.pages` has every other published file that has front matter or that a
+  plugin converts to HTML, sorted by filename.
 - `site.all_pages` has both, sorted by filename. Use it for a sitemap, or in a
   plugin that looks pages up.
 
@@ -372,7 +392,7 @@ Front matter keys with the same names replace the generated ones, except
 to `about/index.html`, and `uri: /about` to `about.html`. If a page sets
 both, `uri` is used. A `uri` must be a path within the site.
 
-Outside collection folders, files without front matter are still templated,
+Outside collection folders, other files without front matter are still templated,
 with the same `page` keys except `collection` and `date`, but aren't in any
 list. An empty front matter block is enough to add one.
 
@@ -431,7 +451,8 @@ asd: qwe
   optional per file. If present, its keys are exposed as `page` in that
   file's template (and layout), and `layout:` is read from it. If absent,
   the file is still templated with `site` available — it just isn't
-  wrapped in a layout.
+  wrapped in a layout, unless a plugin converts it to HTML (see "Handling
+  file types").
 - Any file or directory whose name starts with `_` or `.` is excluded from
   the output (this is how `_config.yml`, `_layouts/`, `_includes/`, and any
   private folder you create, e.g. `_drafts/`, stay out of the build). The
@@ -467,6 +488,7 @@ docker/
 docker-compose.yml  # incremental/watch/dev-server workflow
 example/demo-site/  # minimal working example (config, layout, include,
                     # front-matter page, posts, and a plain .php/.txt file)
+example/minimal-site/ # the smallest site: _config.yml and index.md
 example/bland-site/ # Markdown site with its theme and plugins loaded by URL
 ```
 

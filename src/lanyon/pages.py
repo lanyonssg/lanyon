@@ -1,7 +1,8 @@
 """Page data: the `page` variable, and reading every page in the site.
 
 A page is a published file with a front matter block (theme assets included),
-or any text file in a collection's folder, such as _posts/.
+a file that a plugin converts to HTML, such as Markdown, or any text file in a
+collection's folder, such as _posts/.
 Lanyon generates these attributes for each one:
 
     name        filename, e.g. "about.md"
@@ -112,16 +113,17 @@ def read_pages(
     pages = {}
     for rel, path in sorted(files.items(), key=lambda item: (PurePath(item[0]).name, item[0])):
         collection = collection_of(rel, collections)
+        needs_front_matter = collection == PAGES and not associations.becomes_html(rel)
         # Only pages need reading in full, not every image on every build.
         with open(path, "rb") as f:
-            if collection == PAGES and f.read(len(DELIM)) != DELIM.encode():
+            if needs_front_matter and f.read(len(DELIM)) != DELIM.encode():
                 continue
         try:
             raw = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
         front_matter, body = parse_front_matter(raw)
-        if collection == PAGES and body == raw:
+        if needs_front_matter and body == raw:
             continue  # no front matter block, not even an empty one
         page = make_page(rel, page_url(default_output(rel, associations, collections, True)), front_matter, body)
         page.setdefault("collection", collection)
