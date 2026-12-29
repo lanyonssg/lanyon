@@ -31,7 +31,7 @@ lanyon -i srcdir/ -o builddir/ -I
 and only re-renders files that are new or changed since the last
 incremental build; files removed from srcdir are removed from builddir
 too. Any change to `_config.yml`, `_layouts/`, `_includes/`, `_plugins/`,
-or a plugin/theme repository forces a full rebuild, since lanyon doesn't track which pages depend on which
+a plugin/theme repository, or any page's front matter forces a full rebuild, since lanyon doesn't track which pages depend on which
 layout/include. Without `-I`, every run is a full rebuild (the original
 behaviour).
 
@@ -155,11 +155,46 @@ a single layout, include or asset without forking the theme.
 - Because updates are picked up automatically, whoever can push to a plugin
   repository can run code on the machine that builds your site.
 
+## Listing pages with `site.pages`
+
+`site.pages` works as it does in Jekyll. It lists every published file that
+has front matter, sorted by filename, and is available to templates and (as
+`site["pages"]`) to every plugin hook:
+
+```liquid
+{% for p in site.pages %}
+  <a href="{{ p.url }}">{{ p.title }}</a>
+{% endfor %}
+```
+
+Each page has its front matter keys, plus:
+
+| Key | Example for `docs/about.html` |
+| --- | --- |
+| `url` | `/docs/about.html` (`docs/index.html` is `/docs/`) |
+| `path` | `docs/about.html` |
+| `name` | `about.html` |
+| `dir` | `/docs/` |
+| `content` | the source after the front matter, before rendering |
+
+The same keys are set on `page` in every template, and replace front matter
+keys with the same names. Files without front matter are still templated, but
+aren't in the list; an empty front matter block is enough to add one.
+
+Differences from Jekyll: `permalink` is ignored, and `url` keeps the source
+file's extension (`about.md` is `/about.md`), because that is where lanyon
+writes the file.
+
+In incremental builds, adding or removing a page or editing front matter
+rebuilds everything. Editing only a page's body rebuilds just that page, so
+a page that prints another page's `content` can be out of date until the
+next full build.
+
 ## Source directory conventions
 
 - `_config.yml` — site-wide variables, exposed to every template as `site`
-  (e.g. `name: asd` in the file becomes `{{ site.name }}`). `plugins` and
-  `theme` are reserved for the settings described above.
+  (e.g. `name: asd` in the file becomes `{{ site.name }}`). `plugins`,
+  `theme` and `pages` are reserved for the features described above.
 - `_layouts/` — optional. A file sets `layout: default` in its front matter
   to be wrapped by `_layouts/default.*`. Layouts insert the page via
   `{{ content }}` and can themselves chain to another layout.
@@ -188,6 +223,7 @@ src/
     config.py       # loads _config.yml
     frontmatter.py  # YAML front matter parsing
     plugins.py      # loads plugins and runs their hooks
+    pages.py        # page data and the site.pages list
     remote.py       # fetches plugin/theme git repositories
     site.py         # walks srcdir, applies templating/layouts/includes,
                     #   incremental-build caching
@@ -291,5 +327,5 @@ docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
 - Watch mode polls (default every 0.5s) rather than using OS file-change
   notifications, to keep the single-file binary dependency-free.
 - Incremental builds invalidate the whole cache (full rebuild) on any
-  `_config.yml`/`_layouts/`/`_includes/`/plugin/theme change, rather than tracking
+  `_config.yml`/`_layouts/`/`_includes/`/plugin/theme/front matter change, rather than tracking
   per-page dependencies.

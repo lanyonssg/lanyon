@@ -1,0 +1,106 @@
+"""site.pages. Run: python3 -m unittest discover tests"""
+import contextlib
+import io
+import tempfile
+import unittest
+from pathlib import Path
+
+from lanyon.pages import page_url
+from lanyon.site import build_site
+
+LIST = "---\ntitle: Home\n---\n{% for p in site.pages %}{{ p.title }}={{ p.url }};{% endfor %}"
+
+
+class PagesTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.src, self.out = self.tmp / "src", self.tmp / "out"
+
+    def write(self, files):
+        for name, text in files.items():
+            path = self.src / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text if isinstance(text, bytes) else text.encode())
+
+    def build(self, **kwargs):
+        log = io.StringIO()
+        with contextlib.redirect_stdout(log):
+            build_site(str(self.src), str(self.out), cache_file=str(self.tmp / "state.json"), **kwargs)
+        return log.getvalue()
+
+    def read(self, name):
+        return (self.out / name).read_text(encoding="utf-8")
+
+    def test_urls(self):
+        for rel, url in {
+            "index.html": "/", "docs/index.html": "/docs/", "docs/a b#?é.md": "/docs/a%20b%23%3F%C3%A9.md",
+            "myindex.html": "/myindex.html", "index.md": "/index.md",
+        }.items():
+            self.assertEqual(page_url(rel), url)
+
+    def test_lists_published_files_with_front_matter_by_filename(self):
+        self.write({
+            "index.html": LIST,
+            "z/about.html": "---\ntitle: About\n---\n",
+            "empty.txt": "---\n---\n",
+            "plain.html": "no front matter",
+            "rule.txt": "--- not front matter",
+            "image.png": b"---\n\xff\xfe\n---\n",
+            "_drafts/d.html": "---\ntitle: Draft\n---\n",
+            "_layouts/default.html": "---\ntitle: Layout\n---\n",
+        })
+        self.build()
+        self.assertEqual(self.read("index.html"), "About=/z/about.html;=/empty.txt;Home=/;")
+
+    def test_page_attributes(self):
+        show = "{{ page.name }} {{ page.path }} {{ page.url }} {{ page.dir }}"
+        self.write({"d/a.html": f"---\nname: Bob\n---\n{show}", "d/plain.html": show})
+        self.build()
+        self.assertEqual(self.read("d/a.html"), "a.html d/a.html /d/a.html /d/")
+        self.assertEqual(self.read("d/plain.html"), "plain.html d/plain.html /d/plain.html /d/")
+
+    def test_plugins_can_look_pages_up_and_change_them(self):
+        self.write({
+            "_plugins/links.py": (
+                "import re\n"
+                "def before_build(site):\n"
+                "    for page in site['pages']:\n"
+                "        page['title'] = page['title'].upper()\n"
+                "def before_render(site, page, body, path):\n"
+                "    page['title'] = 'leak'\n"
+                "    urls = {p['title']: p['url'] for p in site['pages']}\n"
+                "    return page, re.sub(r'\\[\\[(.+?)\\]\\]', lambda m: urls[m[1].upper()], body)\n"
+            ),
+            "a.md": "---\ntitle: One\n---\n[[Two]]",
+            "b.md": "---\ntitle: Two\n---\n[[One]]",
+        })
+        self.build()
+        self.assertEqual((self.read("a.md"), self.read("b.md")), ("/b.md", "/a.md"))
+
+    def test_incremental(self):
+        self.write({"index.html": LIST, "a.html": "---\ntitle: A\n---\nx"})
+        self.build(incremental=True)
+        self.assertIn("0 written", self.build(incremental=True))
+
+        # Body only: just that page.
+        self.write({"a.html": "---\ntitle: A\n---\nlonger"})
+        self.assertIn("1 written", self.build(incremental=True))
+        self.assertEqual(self.read("a.html"), "longer")
+
+        # Front matter, a new page and a removed page all reach the listing.
+        self.write({"a.html": "---\ntitle: AA\n---\nlonger"})
+        self.build(incremental=True)
+        self.assertEqual(self.read("index.html"), "AA=/a.html;Home=/;")
+        self.write({"b.html": "---\ntitle: B\n---\n"})
+        self.build(incremental=True)
+        self.assertEqual(self.read("index.html"), "AA=/a.html;B=/b.html;Home=/;")
+        (self.src / "a.html").unlink()
+        self.build(incremental=True)
+        self.assertEqual(self.read("index.html"), "B=/b.html;Home=/;")
+        self.assertFalse((self.out / "a.html").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
