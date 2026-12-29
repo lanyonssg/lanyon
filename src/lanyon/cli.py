@@ -1,7 +1,9 @@
 import argparse
 import sys
 import threading
+from pathlib import Path
 
+from .config import load_site_config
 from .serve import serve_dir
 from .site import build_site
 from .watch import watch_and_build
@@ -51,10 +53,11 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
+        baseurl = str(load_site_config(Path(args.input)).get("baseurl") or "") if args.serve else ""
         if args.watch:
             if args.serve:
                 thread = threading.Thread(
-                    target=serve_dir, args=(args.output, args.host, args.port), daemon=True,
+                    target=serve_dir, args=(args.output, args.host, args.port, baseurl), daemon=True,
                 )
                 thread.start()
             try:
@@ -64,7 +67,7 @@ def main() -> None:
         elif args.serve:
             build_site(args.input, args.output, incremental=args.incremental, cache_file=args.cache_file)
             try:
-                serve_dir(args.output, args.host, args.port)
+                serve_dir(args.output, args.host, args.port, baseurl)
             except KeyboardInterrupt:
                 print("server stopped")
         else:

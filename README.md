@@ -191,6 +191,55 @@ Every `.py` file at the top level of the repository is loaded as a plugin,
 except `setup.py` and `conftest.py`. Repositories load in the order listed,
 followed by the site's own `_plugins/`.
 
+## Built-in functions
+
+Pass a value into a function with `|`, and any arguments after a `:`:
+
+```liquid
+{{ post.title | snake_case }}
+{{ page.date | date_to_string: "ordinal", "US" }}
+```
+
+These come with lanyon, on top of
+[Liquid's own](https://shopify.github.io/liquid/) (`upcase`, `replace`,
+`date`, `sort`, ...):
+
+| Function | Result |
+| --- | --- |
+| `snake_case` | `Phrases LikE This` is `phrases_like_this` |
+| `kebab_case` | `phrases-like-this` |
+| `camel_case` | `phrasesLikeThis` |
+| `pascal_case` | `PhrasesLikeThis` |
+| `title_case` | `Phrases Like This`, keeping punctuation |
+| `slugify` | `phrases-like-this`; takes Jekyll's modes: `"raw"`, `"pretty"`, `"ascii"`, `"latin"`, `"none"` |
+| `relative_url` | `/about.html` is `/blog/about.html` with `baseurl: /blog` |
+| `absolute_url` | the same, after `url` from `_config.yml`: `https://example.com/blog/about.html` |
+| `date_to_string` | `29 Dec 2026`; `"ordinal"` is `29th Dec 2026`, `"ordinal", "US"` is `Dec 29th, 2026` |
+| `date_to_long_string` | `29 December 2026`; takes the same arguments |
+| `date_to_xmlschema` | `2026-12-29T00:00:00+00:00`, for sitemaps and Atom feeds |
+| `date_to_rfc822` | `Tue, 29 Dec 2026 00:00:00 +0000`, for RSS feeds |
+| `group_by: "category"` | a list of groups with `name`, `items` and `size`. If the key is a list, such as `tags`, the item is in the group of each entry |
+| `where: "tags", "python"` | the items where the key equals the value or, if it's a list, contains it |
+| `where_exp: "p", "p.year > 2025"` | the items for which the condition is true. It can use the template's other variables |
+| `push: x`, `unshift: x` | the list with `x` added at the end or start |
+| `pop`, `shift` | the list without its last or first item; `pop: 2` drops two |
+| `array_to_sentence_string` | `a, b, and c`; `"or"` changes the word |
+| `number_of_words` | a count, as in `{{ page.content \| strip_html \| number_of_words }}` |
+| `normalize_whitespace` | each run of spaces and line breaks becomes one space |
+| `xml_escape` | escapes `&`, `<`, `>` and `"` |
+| `jsonify` | the value as JSON |
+
+The case functions split words on spaces and punctuation, not on capitals, so
+`LikE` is one word.
+
+They are plugins that load before all others (see `src/lanyon/builtin/`). To
+replace one, register your own with the same name:
+
+```python
+def register_filters(env):
+    env.filters["snake_case"] = my_snake_case
+```
+
 ## Themes
 
 A site can use one theme, set the same way:
@@ -287,7 +336,10 @@ asd: qwe
 ## Source directory conventions
 
 - `_config.yml` — site-wide variables, exposed to every template as `site`
-  (e.g. `name: asd` in the file becomes `{{ site.name }}`). `plugins`,
+  (e.g. `name: asd` in the file becomes `{{ site.name }}`). `url` (such as
+  `https://example.com`) and `baseurl` (such as `/blog`, for a site in a
+  subfolder) are used by `absolute_url` and `relative_url`, and `-s` serves
+  the site at `baseurl`. `plugins`,
   `theme`, `pages` and `data` are reserved for the features described above.
 - `_data/` — optional. YAML files exposed to every template as `data`.
 - `_layouts/` — optional. A file sets `layout: default` in its front matter
@@ -320,6 +372,7 @@ src/
     frontmatter.py  # YAML front matter parsing
     plugins.py      # loads plugins and runs their hooks
     associations.py # file type and front matter handlers from plugins
+    builtin/        # included plugins: the built-in Liquid functions
     pages.py        # page data and the site.pages list
     remote.py       # fetches plugin/theme git repositories
     site.py         # walks srcdir, applies templating/layouts/includes,

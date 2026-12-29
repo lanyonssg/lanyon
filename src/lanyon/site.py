@@ -260,9 +260,9 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     layouts_dirs = [d for root in roots if (d := root / LAYOUTS_DIR_NAME).is_dir()]
 
     loader = FileSystemLoader(includes_dirs) if includes_dirs else None
-    # A global, so layouts and includes see it too. From site, so that a
-    # before_build hook can replace it.
-    env = Environment(loader=loader, globals={"data": site.get("data", data)})
+    # Globals, so layouts and includes see them too, and so do the filters that
+    # need `site`. `data` is from site, so that a before_build hook can replace it.
+    env = Environment(loader=loader, globals={"site": site, "data": site.get("data", data)})
     run_register_filters(plugins, env)
 
     new_state = {}
