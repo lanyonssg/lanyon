@@ -85,12 +85,6 @@ def undated_name(rel: str) -> str:
     return FILENAME_DATE.sub("", name, count=1) if filename_date(rel) else name
 
 
-def snake_case(*args) -> str:
-    """Liquid filter: "What's New?" -> "whats_new"."""
-    text = str(args[-1] if args[-1] is not None else "")  # python-liquid 3 passes a context first
-    return re.sub(r"\W+", "_", re.sub(r"['\u2019]", "", text.lower())).strip("_")
-
-
 def render_uri(env: Environment, collection: str, template: str, page: dict, site: dict) -> str:
     variables = {"site": site, "page": page}
     if collection == POSTS:

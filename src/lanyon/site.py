@@ -11,8 +11,9 @@ from liquid import FileSystemLoader
 from .associations import Associations
 from .config import load_site_config
 from .data import DATA_DIR_NAME, load_data
+from .filters import add_filters
 from .frontmatter import parse_front_matter
-from .page_collections import PAGES, collection_of, group_pages, load_collections, snake_case
+from .page_collections import PAGES, collection_of, group_pages, load_collections
 from .pages import default_output, make_page, output_path, page_url, pages_fingerprint, read_pages, sync_uri
 from .plugins import (
     PLUGINS_DIR_NAME,
@@ -250,7 +251,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     loader = FileSystemLoader(includes_dirs) if includes_dirs else None
     # A global, so layouts and includes see it too.
     env = Environment(loader=loader, globals={"data": data})
-    env.filters["snake_case"] = snake_case
+    add_filters(env)
     run_register_filters(plugins, env)
 
     pages = read_pages(published, associations, collections, env, site)

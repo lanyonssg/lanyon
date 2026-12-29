@@ -391,6 +391,7 @@ src/
     frontmatter.py  # YAML front matter parsing
     plugins.py      # loads plugins and runs their hooks
     associations.py # file type and front matter handlers from plugins
+    filters.py      # Liquid filters lanyon adds, such as snake_case
     pages.py        # page data: front matter plus generated keys
     page_collections.py # sorts pages into site.pages, site.posts, ...
     remote.py       # fetches plugin/theme git repositories
