@@ -24,7 +24,7 @@ written with the final type's extension.
 
 Front matter: handlers are called as handler(value, page, site) for each page
 that has the key, once every page has been read and before the before_build
-hook. They change `page` in place. Setting page["url"] moves the page: it is
+hook. They change `page` in place. Setting page["uri"] (or "url") moves the page: it is
 written to wherever that URL is served from. All handlers for a key run, in
 load order.
 """

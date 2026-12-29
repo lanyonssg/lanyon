@@ -84,7 +84,7 @@ after_build(site: dict, out_root: Path) -> None
   file types and front matter keys (see below).
 - `before_build` runs once, after `_config.yml` and all pages are read - return a dict
   to replace `site`.
-- `register_filters` runs once, after the Liquid environment is created -
+- `register_filters` runs once, before any page is read -
   register custom filters/tags on it directly (see python-liquid's docs).
   Filters take the value and any arguments, and work on every python-liquid
   version lanyon supports. Custom tags have to be written for the version you
@@ -166,9 +166,9 @@ def set_url(value, page, site):
     page["url"] = "/" + str(value).lstrip("/")
 ```
 
-Setting `page["url"]` moves the page: `/about/` is written to
+Setting `page["uri"]` or `page["url"]` moves the page: `/about/` is written to
 `about/index.html`, and `/about` to `about.html`. These functions run before
-any page is rendered, so `site.pages` has the final URLs. The example above
+any page is rendered, so `site.pages` and the other lists have the final URLs. The example above
 is a complete permalink plugin; it is in
 `example/demo-site/_plugins/permalink.py`.
 
@@ -225,35 +225,107 @@ a single layout, include or asset without forking the theme.
 - Because updates are picked up automatically, whoever can push to a plugin
   repository can run code on the machine that builds your site.
 
-## Listing pages with `site.pages`
+## Pages, posts and other collections
 
-`site.pages` works as it does in Jekyll. It lists every published file that
-has front matter, sorted by filename, and is available to templates and (as
-`site["pages"]`) to every plugin hook:
+Every page is in one collection, and `site.<collection>` lists its pages, in
+templates and (as `site["pages"]`) in every plugin hook:
 
 ```liquid
-{% for p in site.pages %}
-  <a href="{{ p.url }}">{{ p.title }}</a>
+{% for post in site.posts %}
+  <a href="{{ post.uri }}">{{ post.title }}</a> {{ post.date | date: "%d %b %Y" }}
 {% endfor %}
 ```
 
-Each page has its front matter keys, plus:
+- `site.posts` has everything in `_posts/`, newest first by `date`, with
+  undated posts last. `date` comes from front matter, or from a filename like
+  `_posts/2026-12-29-hello.md`.
+- `site.pages` has every other published file that has front matter, sorted
+  by filename.
+- `site.all_pages` has both, sorted by filename. Use it for a sitemap, or in a
+  plugin that looks pages up.
+
+`_posts/` is flat. You can organize posts in subfolders, but they don't
+affect the site: `_posts/tech/hello.md` is the same post as
+`_posts/hello.md`, and only has a category if its front matter sets one
+(`category: tech`). Files and folders in it starting with `_` or `.` are
+skipped, and images and other binary files are copied to `/posts/`.
+
+### Post URIs
+
+By default a post is written to `/posts/` under its filename without the
+date: `_posts/2026-12-29-hello.md` is `/posts/hello.html` with a Markdown
+plugin. Choose your own pattern in `_config.yml`:
+
+```yaml
+collections:
+  posts:
+    uri: /posts/{{ post.category }}/{{ post.title | snake_case }}
+```
+
+This is a Liquid template. `post` has the post's front matter and the keys
+listed under "Page data", `site` and `data` are also available, and so is any
+filter, including those from plugins. `snake_case` is built into Lanyon:
+`What's New?` becomes `whats_new`. With the pattern above:
+
+| Front matter | `post.uri` |
+| --- | --- |
+| `title: Hello World`, `category: tech` | `/posts/tech/hello_world` |
+| `title: Hello World` | `/posts/hello_world` |
+
+The second has no category, so that folder is left out. A URI without an
+extension is written as a `.html` file (`/posts/hello_world.html`), which some
+web servers need configuring to find; one ending in `/` is written as
+`index.html` in that folder, which works everywhere. A post's own `uri` front
+matter wins over the pattern. Lanyon warns if two posts end up with the same
+URI.
+
+Put the pattern in quotes if it starts with `{{` or contains `: `, as in
+`uri: "/{{ post.date | date: '%Y/%m' }}/{{ post.slug }}/"`, or YAML misreads it.
+
+### Your own collections
+
+```yaml
+collections:
+  posts:
+    uri: /blog/{{ post.slug }}/
+  recipes:
+    uri: /recipes/{{ page.title | snake_case }}/
+```
+
+Files in `_recipes/` are then in `site.recipes`, and work exactly as posts
+do, except that the pattern calls the page `page` (which works for posts too).
+`uri` is optional. If no collection needs one, a list is enough:
+`collections: [recipes]`.
+
+### Page data
+
+Each page has its front matter keys, plus these, which Lanyon generates:
 
 | Key | Example for `docs/about.html` |
 | --- | --- |
-| `url` | `/docs/about.html` (`docs/index.html` is `/docs/`) |
+| `uri` | `/docs/about.html` (`docs/index.html` is `/docs/`) |
+| `url` | the same as `uri`; the name Jekyll uses |
 | `path` | `docs/about.html` |
 | `name` | `about.html` |
 | `dir` | `/docs/` |
+| `collection` | `pages` |
+| `date` | only if the filename starts with a date |
+| `slug` | in posts and your own collections: the filename without date and extension |
+| `title` | the same, made from the filename: `hello-world.md` is `Hello World` |
 | `content` | the source after the front matter, before rendering |
 
-The same keys are set on `page` in every template, and replace front matter
-keys with the same names. Files without front matter are still templated, but
-aren't in the list; an empty front matter block is enough to add one.
+Front matter keys with the same names replace the generated ones, except
+`content`. Setting `uri` (or `url`) moves the page: `uri: /about/` writes it
+to `about/index.html`, and `uri: /about` to `about.html`. If a page sets
+both, `uri` is used. A `uri` must be a path within the site.
 
-`url` has the extension the file is written with: `about.md` is `/about.md`,
-or `/about.html` with a plugin that converts Markdown. Unlike in Jekyll,
-`permalink` needs a plugin too (see "Handling front matter keys").
+Outside collection folders, files without front matter are still templated,
+with the same `page` keys except `collection` and `date`, but aren't in any
+list. An empty front matter block is enough to add one.
+
+`uri` has the extension the file is written with: `about.md` is `/about.md`,
+or `/about.html` with a plugin that converts Markdown. Jekyll's `permalink`
+key needs a plugin (see "Handling front matter keys").
 
 In incremental builds, adding or removing a page or editing front matter
 rebuilds everything. Editing only a page's body rebuilds just that page, so
@@ -288,7 +360,8 @@ asd: qwe
 
 - `_config.yml` — site-wide variables, exposed to every template as `site`
   (e.g. `name: asd` in the file becomes `{{ site.name }}`). `plugins`,
-  `theme`, `pages` and `data` are reserved for the features described above.
+  `theme`, `collections`, `pages`, `posts`, `all_pages` and `data` are
+  reserved for the features described above.
 - `_data/` — optional. YAML files exposed to every template as `data`.
 - `_layouts/` — optional. A file sets `layout: default` in its front matter
   to be wrapped by `_layouts/default.*`. Layouts insert the page via
@@ -305,7 +378,8 @@ asd: qwe
   wrapped in a layout.
 - Any file or directory whose name starts with `_` or `.` is excluded from
   the output (this is how `_config.yml`, `_layouts/`, `_includes/`, and any
-  private folder you create, e.g. `_drafts/`, stay out of the build).
+  private folder you create, e.g. `_drafts/`, stay out of the build). The
+  exceptions are `_posts/` and the folders of your own collections.
 - Files that aren't valid UTF-8 text (images, fonts, etc.) are copied
   through unchanged rather than templated.
 
@@ -320,7 +394,9 @@ src/
     frontmatter.py  # YAML front matter parsing
     plugins.py      # loads plugins and runs their hooks
     associations.py # file type and front matter handlers from plugins
-    pages.py        # page data and the site.pages list
+    filters.py      # Liquid filters lanyon adds, such as snake_case
+    pages.py        # page data: front matter plus generated keys
+    page_collections.py # sorts pages into site.pages, site.posts, ...
     remote.py       # fetches plugin/theme git repositories
     site.py         # walks srcdir, applies templating/layouts/includes,
                     #   incremental-build caching
@@ -334,7 +410,7 @@ docker/
   Dockerfile.dockerignore # build-context excludes for the above
 docker-compose.yml  # incremental/watch/dev-server workflow
 example/demo-site/  # minimal working example (config, layout, include,
-                    # front-matter page, and a plain .php/.txt file)
+                    # front-matter page, posts, and a plain .php/.txt file)
 ```
 
 ## Development
@@ -419,7 +495,7 @@ docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
 
 ## Known gaps / not yet built
 
-- No `_posts`/collections, no pagination.
+- No pagination.
 - No way to pin a plugin or theme to a tag or commit.
 - No asset pipeline (Sass, bundling, etc.) — freeform files pass through
   Liquid only.

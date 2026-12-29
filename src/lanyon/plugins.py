@@ -24,11 +24,11 @@ Hooks (all optional - define only the ones you need):
     before_build(site: dict) -> dict | None
         Called once, after _config.yml and all pages are read. Return a dict to replace
         `site` for the rest of the build, or None to leave it as-is.
-        site["pages"] lists every page (see lanyon/pages.py); changing a
+        site["all_pages"] lists every page (see lanyon/pages.py); changing a
         page here changes how it is rendered.
 
     register_filters(env: liquid.Environment) -> None
-        Called once, after the Liquid environment is created. Register
+        Called once, before any page is read. Register
         custom filters/tags on `env` directly - see python-liquid's own
         docs (e.g. `env.filters["slugify"] = my_slugify`). A filter is
         called with the value and any arguments, whichever python-liquid
