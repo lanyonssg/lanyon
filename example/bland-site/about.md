@@ -8,5 +8,6 @@ description: What each part of this site does
 | Templates, layouts and `site.pages` | Lanyon itself |
 | Layouts and stylesheet | bland-theme |
 | Markdown | markdown-mistune |
+| Links such as `[[Markdown]]` | wikilinks |
 
 This page was written to `{{ page.url }}` from `{{ page.path }}`.

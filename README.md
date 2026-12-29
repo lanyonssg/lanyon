@@ -207,6 +207,10 @@ everything else in it:
 A file at the same path in srcdir overrides the theme's, so you can replace
 a single layout, include or asset without forking the theme.
 
+[bland-theme](https://github.com/lanyonssg/bland-theme) is a small theme to use
+or to learn from. `example/bland-site` is a site that uses it with the Markdown
+and wikilinks plugins.
+
 ## How plugin and theme repositories are fetched
 
 - This needs `git` on your `PATH` (the Docker image includes it). Private
@@ -306,6 +310,7 @@ docker/
 docker-compose.yml  # incremental/watch/dev-server workflow
 example/demo-site/  # minimal working example (config, layout, include,
                     # front-matter page, and a plain .php/.txt file)
+example/bland-site/ # Markdown site with its theme and plugins loaded by URL
 ```
 
 ## Development

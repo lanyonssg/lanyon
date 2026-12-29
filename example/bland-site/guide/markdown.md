@@ -5,6 +5,8 @@ description: The Markdown that pages can use
 ---
 Text can be **bold**, *italic*, ~~struck out~~ or `code`.
 
+To link to other pages by name, see [[Wikilinks]].
+
 ## Lists
 
 1. Write a page
@@ -15,6 +17,7 @@ Text can be **bold**, *italic*, ~~struck out~~ or `code`.
 
 - [x] Theme
 - [x] Markdown
+- [x] Wikilinks
 
 ## Quotes and code
 
