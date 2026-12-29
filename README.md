@@ -15,6 +15,53 @@ Sloporation highly recommends pushing AI generated code to our projects.
 You're welcome to write your own code by hand, but we do ask that you ask an 
 LLM to rewrite it before pushing it.
 
+## Getting Started
+
+All you need is Docker. In an empty folder, make a `site` folder with two
+files in it. `site/_config.yml` picks a theme and a Markdown plugin:
+
+```yaml
+theme: https://github.com/lanyonssg/bland-theme.git
+plugins:
+  - https://github.com/lanyonssg/markdown-mistune.git
+```
+
+`site/index.md` is your first page:
+
+```markdown
+Hello from Lanyon.
+```
+
+Next to the `site` folder, save one of these as `docker-compose.yml`, then run
+`docker compose up`.
+
+To build the site once, into `build`:
+
+```yaml
+services:
+  lanyon-build:
+    image: ghcr.io/lanyonssg/lanyon:latest
+    volumes:
+      - ./site:/site/src
+      - ./build:/site/build
+```
+
+To serve the site at `http://localhost:8000/` and rebuild what changed each
+time you save a file:
+
+```yaml
+services:
+  lanyon-serve:
+    image: ghcr.io/lanyonssg/lanyon:latest
+    command: -w -s
+    ports:
+      - 8000:8000
+    volumes:
+      - ./site:/site/src
+```
+
+To use other folders or another port, change the part before the `:`.
+
 ## Usage
 
 ```
@@ -520,8 +567,12 @@ Dockerfile COPYs `src/`):
 ```
 docker build -f docker/Dockerfile -t lanyon .
 docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
-  -v "$PWD/build:/site/build" lanyon -i /site/src -o /site/build
+  -v "$PWD/build:/site/build" lanyon
 ```
+
+The image builds `/site/src` into `/site/build` unless you pass another `-i` or
+`-o`, and any other options are added to that. With `-s` it listens on all of
+the container's addresses, so a published port works.
 
 The final image contains only the compiled binary and `git` (no Python, no
 pip packages), so running it is a faithful test of what end users get.
@@ -558,7 +609,7 @@ Pushing an `X.Y.Z` tag (no `v` prefix) triggers `.github/workflows/release.yml`,
   PyInstaller and attaches both (plus a `checksums.txt`) to a GitHub
   Release
 - builds and pushes a multi-arch (amd64+arm64) runtime image to
-  `ghcr.io/sloporation/lanyon`, from `docker/Dockerfile` as-is
+  `ghcr.io/lanyonssg/lanyon`, from `docker/Dockerfile` as-is
 
 ```
 git tag 0.1.0
@@ -569,7 +620,7 @@ Pull the published image directly, no build step required:
 
 ```
 docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
-  -v "$PWD/build:/site/build" ghcr.io/sloporation/lanyon -i /site/src -o /site/build
+  -v "$PWD/build:/site/build" ghcr.io/lanyonssg/lanyon
 ```
 
 ## Known gaps / not yet built
