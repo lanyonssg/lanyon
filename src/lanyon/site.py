@@ -11,7 +11,6 @@ from liquid import FileSystemLoader
 from .associations import Associations
 from .config import load_site_config
 from .data import DATA_DIR_NAME, load_data
-from .filters import add_filters
 from .frontmatter import parse_front_matter
 from .page_collections import PAGES, collection_of, group_pages, load_collections
 from .pages import default_output, make_page, output_path, page_url, pages_fingerprint, read_pages, sync_uri
@@ -249,9 +248,9 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     layouts_dirs = [d for root in roots if (d := root / LAYOUTS_DIR_NAME).is_dir()]
 
     loader = FileSystemLoader(includes_dirs) if includes_dirs else None
-    # A global, so layouts and includes see it too.
-    env = Environment(loader=loader, globals={"data": data})
-    add_filters(env)
+    # Globals, so layouts and includes see them too, and so do the filters that
+    # need `site`. Both are set again below, once before_build hooks have run.
+    env = Environment(loader=loader, globals={"site": site, "data": data})
     run_register_filters(plugins, env)
 
     pages = read_pages(published, associations, collections, env, site)
@@ -266,7 +265,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     site = run_before_build(plugins, site)
     for page, uri in zip(pages.values(), uris):
         sync_uri(page, uri)
-    env.globals["data"] = site.get("data", data)  # a before_build hook can replace it
+    env.globals.update(site=site, data=site.get("data", data))  # a before_build hook can replace them
 
     # Where each file is written, now that plugins have had their say.
     outputs = {}

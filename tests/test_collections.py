@@ -5,7 +5,7 @@ import http.server
 import threading
 import unittest
 
-from lanyon.filters import snake_case
+from lanyon.builtin.text_case import snake_case
 from lanyon.serve import Handler
 from test_pages import SiteTest
 

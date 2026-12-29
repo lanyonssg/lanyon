@@ -1,11 +1,13 @@
 """Plugin loading: Python files dynamically imported at build time.
 
-Plugins come from two places, loaded in this order:
+Plugins come from three places, loaded in this order:
 
-1. The git repositories listed under `plugins:` in _config.yml (see
+1. The ones included with lanyon, which add Liquid functions such as
+   snake_case (see lanyon/builtin/).
+2. The git repositories listed under `plugins:` in _config.yml (see
    lanyon/remote.py), in the order listed. Every top-level `.py` file in the
    repository is a plugin, except setup.py and conftest.py.
-2. srcdir/_plugins/*.py. These come last, so a site's own plugins get the
+3. srcdir/_plugins/*.py. These come last, so a site's own plugins get the
    final say over what the shared ones did.
 
 Mirrors discord.py's cog-loading model: lanyon itself never changes - a
@@ -71,6 +73,7 @@ from typing import Callable
 
 import liquid
 
+from . import builtin
 from .associations import Associations
 from .remote import Checkout
 
@@ -92,7 +95,7 @@ def load_plugins(src_root: Path, checkouts: list[Checkout]) -> list[ModuleType]:
         del sys.modules[name]
     _add_package(PACKAGE, [])
 
-    modules = []
+    modules = list(builtin.PLUGINS)
     for checkout in checkouts:
         paths = [p for p in sorted(checkout.path.glob("*.py")) if p.name not in NOT_PLUGINS]
         if not paths:
