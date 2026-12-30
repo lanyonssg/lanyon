@@ -455,9 +455,7 @@ collections:
 - Subfolders are kept in the page's address (see "URI patterns"), but they
   don't set anything else: `_posts/tech/hello.md` only has a category if its
   front matter sets one (`category: tech`).
-- A folder only exists in the site if there is a file in it to publish. For a
-  page at the folder's own address, add an `index.md`:
-  `some-dir/index.md` is `/some-dir/index.html`.
+- A folder only exists in the site if there is a file in it to publish.
 - Files and folders inside it starting with `_` or `.`, such as `.obsidian/`,
   are skipped. Every other text file is a page of the collection, with or
   without front matter.
@@ -469,12 +467,14 @@ collections:
 
 ### URI patterns
 
-Without `uri`, a page is written to the same path as its source file. With a
-Markdown plugin and the collection directory `docs/Documentation`,
-`docs/Documentation/Some Page/Some Page Info.md` is written to
-`docs/Documentation/Some Page/Some Page Info.html`. The one difference is that
-underscores at the start of the collection's own directory are dropped, so
-`_posts/tech/hello.md` is `/posts/tech/hello.html`.
+Without `uri`, a page is written to the same path as its source file, whatever
+its name, and only the extension can change. With a Markdown plugin:
+
+| Source | Written to |
+| --- | --- |
+| `docs/Some Page/SomeThing.md` | `docs/Some Page/SomeThing.html` |
+| `docs/some-dir/index.md` | `docs/some-dir/index.html` |
+| `_posts/2026-12-29-hello.md` | `_posts/2026-12-29-hello.html` |
 
 Set `uri` to use another structure. The source folders are then ignored, and
 only the pattern counts. It is a Liquid template. `page` has the page's front matter and the keys
@@ -503,7 +503,7 @@ Each page has its front matter keys, plus these, which Lanyon generates:
 
 | Key | Example for `docs/about.html` |
 | --- | --- |
-| `uri` | `/docs/about.html` (`docs/index.html` is `/docs/`) |
+| `uri` | `/docs/about.html`, the path of the source file |
 | `url` | the same as `uri`; the name Jekyll uses |
 | `path` | `docs/about.html` |
 | `name` | `about.html` |
@@ -511,7 +511,7 @@ Each page has its front matter keys, plus these, which Lanyon generates:
 | `collection` | `pages` |
 | `date` | only if the filename starts with a date |
 | `slug` | only in collections: the filename without date and extension |
-| `title` | the same, made from the filename: `hello-world.md` is `Hello World`, and `hello-world/index.md` is too |
+| `title` | the same, made from the filename: `hello-world.md` is `Hello World` |
 | `content` | the source after the front matter, before rendering |
 
 Front matter keys with the same names replace the generated ones, and so do a

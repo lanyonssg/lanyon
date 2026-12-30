@@ -37,8 +37,8 @@ class SiteTest(unittest.TestCase):
 class PagesTest(SiteTest):
     def test_urls(self):
         for rel, url in {
-            "index.html": "/", "docs/index.html": "/docs/", "docs/a b#?é.md": "/docs/a%20b%23%3F%C3%A9.md",
-            "myindex.html": "/myindex.html", "index.md": "/index.md", "a/index.htm": "/a/",
+            "index.html": "/index.html", "docs/index.html": "/docs/index.html", "docs/a b#?é.md": "/docs/a%20b%23%3F%C3%A9.md",
+            "myindex.html": "/myindex.html", "index.md": "/index.md", "a/index.htm": "/a/index.htm",
         }.items():
             self.assertEqual(page_url(rel), url)
 
@@ -54,7 +54,7 @@ class PagesTest(SiteTest):
             "_layouts/default.html": "---\ntitle: Layout\n---\n",
         })
         self.build()
-        self.assertEqual(self.read("index.html"), "About=/z/about.html;=/empty.txt;Home=/;")
+        self.assertEqual(self.read("index.html"), "About=/z/about.html;=/empty.txt;Home=/index.html;")
 
     def test_page_attributes(self):
         show = "{{ page.name }} {{ page.path }} {{ page.uri }} {{ page.url }} {{ page.dir }}"
@@ -143,13 +143,13 @@ class PagesTest(SiteTest):
         # Front matter, a new page and a removed page all reach the listing.
         self.write({"a.html": "---\ntitle: AA\n---\nlonger"})
         self.build(incremental=True)
-        self.assertEqual(self.read("index.html"), "AA=/a.html;Home=/;")
+        self.assertEqual(self.read("index.html"), "AA=/a.html;Home=/index.html;")
         self.write({"b.html": "---\ntitle: B\n---\n"})
         self.build(incremental=True)
-        self.assertEqual(self.read("index.html"), "AA=/a.html;B=/b.html;Home=/;")
+        self.assertEqual(self.read("index.html"), "AA=/a.html;B=/b.html;Home=/index.html;")
         (self.src / "a.html").unlink()
         self.build(incremental=True)
-        self.assertEqual(self.read("index.html"), "B=/b.html;Home=/;")
+        self.assertEqual(self.read("index.html"), "B=/b.html;Home=/index.html;")
         self.assertFalse((self.out / "a.html").exists())
 
 

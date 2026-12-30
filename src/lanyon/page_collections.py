@@ -15,8 +15,7 @@ the collection's directory:
   one.
 - `uri` is where pages are written: a Liquid template, given the page as
   `page` (and `post`, in posts), `site` and `data`. Without it, they are
-  written to the same path as their source, like any other page, except that
-  _posts/ is /posts/.
+  written to the same path as their source, like any other page.
 - Every other key is a default for that front matter key.
 
 A page's own front matter wins over `uri` and the other defaults.

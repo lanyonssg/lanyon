@@ -13,7 +13,7 @@ from .config import load_site_config
 from .data import DATA_DIR_NAME, load_data
 from .frontmatter import parse_front_matter
 from .page_collections import collection_of, group_pages, load_collections
-from .pages import default_output, make_page, output_path, page_url, pages_fingerprint, read_pages, sync_uri
+from .pages import make_page, output_path, page_url, pages_fingerprint, read_pages, sync_uri
 from .plugins import (
     PLUGINS_DIR_NAME,
     load_plugins,
@@ -291,7 +291,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     outputs = {}
     writers = {}
     for rel in published:
-        out_rel = default_output(rel, associations, collection_of(rel, collections))
+        out_rel = associations.output_path(rel)
         if rel in pages:
             out_rel = output_path(pages[rel], out_rel)
         if out_rel in writers:

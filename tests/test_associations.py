@@ -28,7 +28,7 @@ class AssociationsTest(SiteTest):
         })
         self.build()
         self.assertEqual(self.read("a.html"), "[<p>/a.html a.md</p>]")
-        self.assertEqual(self.read("docs/index.html"), "<p>/docs/</p>")
+        self.assertEqual(self.read("docs/index.html"), "<p>/docs/index.html</p>")
         self.assertEqual(self.read("plain.html"), "[<p>no front matter</p>]")
         self.assertEqual(self.read("b.txt"), "text")
         self.assertFalse((self.out / "a.md").exists())
