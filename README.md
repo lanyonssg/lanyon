@@ -94,9 +94,9 @@ lanyon -i srcdir/ -o builddir/ -I
 
 `-I`/`--incremental` keeps a small cache of each source file's mtime/size
 and only re-renders files that are new or changed since the last
-incremental build; files removed from srcdir are removed from builddir
+incremental build, or missing from builddir; files removed from srcdir are removed from builddir
 too. Any change to `_config.yml`, `_data/`, `_layouts/`, `_includes/`, `_plugins/`,
-a plugin/theme repository, or any page's front matter forces a full rebuild, since lanyon doesn't track which pages depend on which
+a plugin/theme repository, or any page's front matter, and an upgrade of lanyon itself, forces a full rebuild, since lanyon doesn't track which pages depend on which
 layout/include. Without `-I`, every run is a full rebuild (the original
 behaviour).
 
@@ -124,7 +124,8 @@ lanyon -i srcdir/ -o builddir/ -w -s
 
 `-s`/`--serve` serves builddir over HTTP (default `http://127.0.0.1:8000/`,
 override with `--host`/`--port`). Combine it with `-w` for live-reloading
-local dev: edit a file, refresh the browser, see the change. `-s` on its
+local dev: edit a file, refresh the browser, see the change (browsers are
+told not to cache anything). `-s` on its
 own (without `-w`) just builds once and serves the result.
 
 ## Plugins

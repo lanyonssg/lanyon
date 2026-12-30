@@ -9,6 +9,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.baseurl = baseurl
         super().__init__(*args, **kwargs)
 
+    def end_headers(self) -> None:
+        # Without this, browsers may reuse a file without asking whether it
+        # changed, such as the old theme's /assets/style.css after a switch.
+        # Not `no-cache`: that compares modification times, and a copied file
+        # keeps its own, which can be older than that of the file it replaced.
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
     def translate_path(self, path: str) -> str:
         """Serve the site at its baseurl as well as at /, and /about from about.html,
         which is where a page with that uri is written."""
