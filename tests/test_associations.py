@@ -27,30 +27,30 @@ class AssociationsTest(SiteTest):
             "b.txt": "text",
         })
         self.build()
-        self.assertEqual(self.read("a.html"), "[<p>/a.html a.md</p>]")
-        self.assertEqual(self.read("docs/index.html"), "<p>/docs/index.html</p>")
-        self.assertEqual(self.read("plain.html"), "[<p>no front matter</p>]")
+        self.assertEqual(self.read("a/index.html"), "[<p>/a/ a.md</p>]")
+        self.assertEqual(self.read("docs/index.html"), "<p>/docs/</p>")
+        self.assertEqual(self.read("plain/index.html"), "[<p>no front matter</p>]")
         self.assertEqual(self.read("b.txt"), "text")
-        self.assertFalse((self.out / "a.md").exists())
+        self.assertEqual(len([p for p in self.out.rglob("*") if p.is_file()]), 4)
 
     def test_converted_files_are_pages_without_front_matter(self):
         self.write({
             "_plugins/markdown.py": MARKDOWN + "    lanyon.file_type('.scss', lambda c, page, site: c, output='.css')\n",
             "a.md": "words",
-            "list.html": "{% for p in site.pages %}{{ p.url }};{% endfor %}",
+            "list.txt": "---\n---\n{% for p in site.pages %}{{ p.url }};{% endfor %}",
             "style.scss": "a {}",
         })
         log = self.build()
-        self.assertEqual(self.read("list.html"), "/a.html;")
+        self.assertEqual(self.read("list.txt"), "/a/;/list.txt;")
         # There is no default layout, which is fine.
-        self.assertEqual(self.read("a.html"), "<p>words</p>")
+        self.assertEqual(self.read("a/index.html"), "<p>words</p>")
         self.assertNotIn("WARNING", log)
 
         self.write({"_layouts/default.html": "[{{ content }}]"})
         self.build()
-        self.assertEqual(self.read("a.html"), "[<p>words</p>]")
+        self.assertEqual(self.read("a/index.html"), "[<p>words</p>]")
         self.assertEqual(self.read("style.css"), "a {}")
-        self.assertEqual(self.read("list.html"), "/a.html;")
+        self.assertEqual(self.read("list.txt"), "/a/;/list.txt;")
 
     def test_extensions_run_before_the_converter_then_the_output_types(self):
         self.write({
@@ -64,7 +64,7 @@ class AssociationsTest(SiteTest):
             "b.md": "---\n---\nb",
         })
         self.build()
-        self.assertEqual(self.read("a.html"), "<p>/b.html</p>!")
+        self.assertEqual(self.read("a/index.html"), "<p>/b/</p>!")
 
     def test_last_converter_wins(self):
         self.write({
@@ -73,7 +73,7 @@ class AssociationsTest(SiteTest):
             "a.md": "x",
         })
         self.assertIn("_plugins.b replaces _plugins.a for .md files", self.build())
-        self.assertEqual(self.read("a.html"), "<div>x</div>")
+        self.assertEqual(self.read("a/index.html"), "<div>x</div>")
 
     def test_broken_plugins_and_circular_converters_do_not_stop_the_build(self):
         self.write({
@@ -95,11 +95,11 @@ class AssociationsTest(SiteTest):
         plugin = "from .vendor import engine\n" + MARKDOWN.replace('"<p>" + content + "</p>"', "engine.VALUE")
         self.write({"_plugins/markdown.py": plugin, "_plugins/vendor/engine.py": "VALUE = 'one'", "a.md": "x"})
         self.build(incremental=True)
-        self.assertEqual(self.read("a.html"), "one")
+        self.assertEqual(self.read("a/index.html"), "one")
         # An edit is picked up by the next build in the same process (watch mode).
         self.write({"_plugins/vendor/engine.py": "VALUE = 'second'"})
         self.build(incremental=True)
-        self.assertEqual(self.read("a.html"), "second")
+        self.assertEqual(self.read("a/index.html"), "second")
 
     def test_permalink(self):
         self.permalink_plugin()
@@ -109,19 +109,21 @@ class AssociationsTest(SiteTest):
             "b.html": "---\npermalink: team\n---\nb",
             "c.html": "---\npermalink: /feed.xml\n---\nc",
             "d.html": "---\npermalink: /../../escape.html\n---\nd",
-            "e.html": "{% for p in site.pages %}{{ p.url }} {% endfor %}",
+            "e.html": "---\n---\n{% for p in site.pages %}{{ p.url }} {% endfor %}",
         })
         self.assertIn("invalid uri", self.build())
         self.assertEqual(self.read("about/index.html"), "<p>/about/ /about/</p>")
         self.assertEqual(self.read("team.html"), "b")
         self.assertEqual(self.read("feed.xml"), "c")
-        self.assertEqual(self.read("d.html"), "d")
-        self.assertIn("/about/ /team /feed.xml", self.read("e.html"))
+        self.assertEqual(self.read("d/index.html"), "d")
+        self.assertIn("/about/ /team /feed.xml", self.read("e/index.html"))
         self.assertFalse((self.tmp / "escape.html").exists())
 
     def test_warns_when_two_files_share_an_output(self):
-        self.write({"_plugins/markdown.py": MARKDOWN, "a.md": "x", "a.html": "y"})
-        self.assertIn("both written to a.html", self.build())
+        self.write({"_plugins/markdown.py": MARKDOWN, "a.md": "x", "a.html": "---\n---\ny", "b.md": "x", "b/index.md": "y"})
+        log = self.build()
+        self.assertIn("a.html and a.md are both written to a/index.html", log)
+        self.assertIn("b/index.md and b.md are both written to b/index.html", log)
 
     def test_incremental_removes_old_outputs(self):
         self.permalink_plugin()
@@ -134,7 +136,7 @@ class AssociationsTest(SiteTest):
         self.build(incremental=True)
         self.assertTrue((self.out / "two/index.html").exists())
         self.assertFalse((self.out / "one/index.html").exists())
-        self.assertFalse((self.out / "b.html").exists())
+        self.assertFalse((self.out / "b").exists())
 
         # Without the plugins, the source files are published under their own names.
         shutil.rmtree(self.src / "_plugins")

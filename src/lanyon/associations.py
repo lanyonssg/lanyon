@@ -6,6 +6,7 @@ A plugin's `register(lanyon)` hook is passed the Associations object:
         lanyon.file_type(".md", to_html, output=".html")  # a converter
         lanyon.file_type(".md", expand_links)             # an extension
         lanyon.front_matter("permalink", set_url)
+        lanyon.prettify_extensions.add(".rst")            # pretty links
 
 File types: handlers are called as handler(content, page, site) after a file's
 Liquid is rendered and before its layout is applied, and return the new
@@ -27,14 +28,19 @@ that has the key, once every page has been read and before the before_build
 hook. They change `page` in place. Setting page["uri"] (or "url") moves the page: it is
 written to wherever that URL is served from. All handlers for a key run, in
 load order.
+
+Pretty links: prettify_extensions is the set of source file types that get them
+(see prettify.py), from _config.yml. Add to it or remove from it. Changes are
+ignored if the site has turned pretty links off.
 """
 from pathlib import PurePath
-from typing import Callable
+from typing import Callable, Iterable
 
 
 class Associations:
-    def __init__(self) -> None:
+    def __init__(self, prettify_extensions: Iterable[str] = ()) -> None:
         self.plugin = ""  # name of the plugin being registered, for messages
+        self.prettify_extensions = set(prettify_extensions)
         self._extensions: dict[str, list[tuple[str, Callable]]] = {}
         self._converters: dict[str, tuple[str, Callable, str]] = {}
         self._front_matter: dict[str, list[tuple[str, Callable]]] = {}
@@ -68,6 +74,10 @@ class Associations:
         """Where a source file is written by default, relative to builddir."""
         types = self._types(PurePath(rel).suffix)
         return str(PurePath(rel).with_suffix(types[-1])) if len(types) > 1 else rel
+
+    def is_converted(self, rel: str) -> bool:
+        """True for a file that a plugin converts to another type."""
+        return len(self._types(PurePath(rel).suffix)) > 1
 
     def becomes_html(self, rel: str) -> bool:
         """True for a file that a plugin converts to HTML, such as Markdown."""

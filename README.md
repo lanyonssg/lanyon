@@ -96,7 +96,7 @@ lanyon -i srcdir/ -o builddir/ -I
 and only re-renders files that are new or changed since the last
 incremental build, or missing from builddir; files removed from srcdir are removed from builddir
 too. Any change to `_config.yml`, `_data/`, `_layouts/`, `_includes/`, `_plugins/`,
-a plugin/theme repository, or any page's front matter, and an upgrade of lanyon itself, forces a full rebuild, since lanyon doesn't track which pages depend on which
+a plugin/theme repository, or any page's front matter, adding or removing a file, and an upgrade of lanyon itself, forces a full rebuild, since lanyon doesn't track which pages depend on which
 layout/include. Without `-I`, every run is a full rebuild (the original
 behaviour).
 
@@ -147,7 +147,8 @@ after_build(site: dict, out_root: Path) -> None
 ```
 
 - `register` runs once, before any page is read - associate functions with
-  file types and front matter keys (see below).
+  file types and front matter keys (see below), or change which file types get
+  pretty links (see "Pretty links").
 - `before_build` runs once, after `_config.yml` and all pages are read - return a dict
   to replace `site`.
 - `register_filters` runs once, before any page is read -
@@ -157,7 +158,8 @@ after_build(site: dict, out_root: Path) -> None
   use (2.x or 3.x).
 - `before_render`/`after_render` run per file, before/after templating and
   layout application - return a value to override, or `None` to leave it
-  as-is.
+  as-is. They don't run for files that are copied as they are (see "What is
+  rendered").
 - `after_build` runs once, after every file is written - write whatever
   else you want (a sitemap, an RSS feed, ...) under `out_root`, which
   already holds every published page, changed or not.
@@ -193,8 +195,8 @@ def to_html(content, page, site):
     return my_markdown_engine(content)
 ```
 
-With `output`, the plugin is a **converter**: `about.md` is written as
-`about.html`, and its `page.url` is `/about.html`. Each type has one
+With `output`, the plugin is a **converter**: `about.md` is written as HTML,
+to `about/index.html` (see "Pretty links"). Each type has one
 converter. If several plugins register one, the last loaded wins, so a
 plugin in your own `_plugins/` can replace the engine of a shared one.
 
@@ -217,9 +219,10 @@ goes through:
 4. `.html` extensions
 5. its layout
 
-This applies to every text file of that type, with or without front matter.
-A file converted to `.html` that doesn't set `layout` uses the `default`
-layout, if the site or its theme has one. Set `layout: false` for none.
+A file that has a converter needs no front matter. Any other file does, or it is
+copied as it is, without calling its extensions. A file converted to `.html`
+that doesn't set `layout` uses the `default` layout, if the site or its theme
+has one. Set `layout: null` for none.
 
 ### Handling front matter keys
 
@@ -344,8 +347,8 @@ it:
 
 - `_layouts/` and `_includes/` - available to the site's pages as if they
   were in srcdir.
-- `assets/` - templated and written to `assets/` in the output, like any
-  file in srcdir.
+- `assets/` - written to `assets/` in the output, like any file in srcdir. A
+  stylesheet needs front matter to use Liquid.
 - `plugins` in `_config.yml` - plugins the theme needs, which sites using it
   then get too (see "Plugins that require other plugins").
 
@@ -400,8 +403,8 @@ no `site.posts`, and files in `posts/` are ordinary pages.
 
 Two lists always exist:
 
-- `site.pages` has every page that isn't in a collection: published files that
-  have front matter or that a plugin converts to HTML.
+- `site.pages` has every page that isn't in a collection. A page is a file that
+  has front matter or that a plugin converts to HTML.
 - `site.all_pages` also has the ones in collections. Use it for a sitemap, or
   in a plugin that looks pages up.
 
@@ -457,10 +460,10 @@ collections:
   front matter sets one (`category: tech`).
 - A folder only exists in the site if there is a file in it to publish.
 - Files and folders inside it starting with `_` or `.`, such as `.obsidian/`,
-  are skipped. Every other text file is a page of the collection, with or
-  without front matter.
-- Images and other binary files are copied to the same path as in srcdir, even
-  if the collection has a `uri`.
+  are skipped. As everywhere, the pages are the files that have front matter or
+  that a plugin converts to HTML.
+- Images and other files that aren't pages are copied to the same path as in
+  srcdir, even if the collection has a `uri`.
 - If one collection's directory is inside another's, its files are only in the
   inner collection.
 - Lanyon warns if the directory doesn't exist.
@@ -469,14 +472,9 @@ collections:
 
 ### URI patterns
 
-Without `uri`, a page is written to the same path as its source file, whatever
-its name, and only the extension can change. With a Markdown plugin:
-
-| Source | Written to |
-| --- | --- |
-| `docs/Some Page/SomeThing.md` | `docs/Some Page/SomeThing.html` |
-| `docs/some-dir/index.md` | `docs/some-dir/index.html` |
-| `posts/2026-12-29-hello.md` | `posts/2026-12-29-hello.html` |
+Without `uri`, a page's address comes from the path of its source file, as for
+any other page (see "Pretty links"): `posts/tech/hello.md` is at
+`/posts/tech/hello/`.
 
 Set `uri` to use another structure. The source folders are then ignored, and
 only the pattern counts. It is a Liquid template. `page` has the page's front matter and the keys
@@ -499,17 +497,75 @@ end up with the same URI.
 Put the pattern in quotes if it starts with `{{` or contains `: `, as in
 `uri: "/{{ post.date | date: '%Y/%m' }}/{{ post.slug }}/"`, or YAML misreads it.
 
+### Pretty links
+
+HTML and Markdown pages get an address without an extension. Each is written as
+`index.html` in a folder with its name, which every web server can serve. All
+other files keep their exact path. With a Markdown plugin:
+
+| Source | Written to | Address |
+| --- | --- | --- |
+| `docs/Some Page/SomeThing.md` | `docs/Some Page/SomeThing/index.html` | `/docs/Some%20Page/SomeThing/` |
+| `docs/some-dir/index.md` | `docs/some-dir/index.html` | `/docs/some-dir/` |
+| `funtool.php` | `funtool.php` | `/funtool.php` |
+| `diagram.svg` | `diagram.svg` | `/diagram.svg` |
+
+`prettify_extensions` in `_config.yml` lists the types of source file this
+applies to. This is the default:
+
+```yaml
+prettify_extensions: [html, htm, md, markdown]
+```
+
+An empty list, `[]`, turns it off, so `about.md` is written to `about.html`. If
+you add `php`, `funtool.php` is written to `funtool/index.php`.
+
+A plugin can change the list when it registers. This has no effect if the site has
+turned pretty links off:
+
+```python
+def register(lanyon):
+    lanyon.prettify_extensions.add(".rst")
+    lanyon.prettify_extensions.discard(".htm")
+```
+
+These don't get a pretty link, whatever is in the list. Except for the first, they
+keep their exact path:
+
+- a page that sets `uri`, or whose collection does, as that is its address;
+- files that aren't pages, such as an HTML file without front matter. Search
+  engines may ask for one like `google123.html` to verify your site;
+- error pages, such as `404.html`, because web servers look for that name;
+- Markdown, if no plugin converts it;
+- a page next to a file with the name its folder would have, such as
+  `install.md` next to a script called `install`. The build warns about this.
+
+The build also warns if two pages would be written to the same file, such as
+`preview.md` and `preview/index.md`.
+
+#### Relative links
+
+Write relative links as if the page is where its source file is. In
+`docs/preview.md`, `![Diagram](diagram.png)` shows `docs/diagram.png`, and
+`[Setup](setup.md)` or `[Setup](setup.html)` links to the page made from
+`docs/setup.md`. Lanyon changes the links in the finished page to fit its
+address: `../diagram.png` and `../setup/`.
+
+This covers links and images in HTML, including those from layouts, and `url()`
+in a page's styles. It doesn't cover paths in scripts, links that start with `/`,
+or files that are copied as they are.
+
 ### Page data
 
 Each page has its front matter keys, plus these, which Lanyon generates:
 
-| Key | Example for `docs/about.html` |
+| Key | Example for `docs/about.html`, which has front matter |
 | --- | --- |
-| `uri` | `/docs/about.html`, the path of the source file |
+| `uri` | `/docs/about/`, made from the path of the source file |
 | `url` | the same as `uri`; the name Jekyll uses |
 | `path` | `docs/about.html` |
 | `name` | `about.html` |
-| `dir` | `/docs/` |
+| `dir` | `/docs/about/`, the folder in `uri` |
 | `collection` | `pages` |
 | `date` | only if the filename starts with a date |
 | `slug` | only in collections: the filename without date and extension |
@@ -521,18 +577,40 @@ collection's defaults, except for `content`. Setting `uri` (or `url`) moves the 
 to `about/index.html`, and `uri: /about` to `about.html`. If a page sets
 both, `uri` is used. A `uri` must be a path within the site.
 
-Outside collections, other files without front matter are still templated,
-with the same `page` keys except `collection` and `date`, but aren't in any
-list. An empty front matter block is enough to add one.
+Files without front matter aren't in any list, unless a plugin converts them to
+HTML. An empty front matter block is enough to add one.
 
-`uri` has the extension the file is written with: `about.md` is `/about.md`,
-or `/about.html` with a plugin that converts Markdown. Jekyll's `permalink`
-key needs a plugin (see "Handling front matter keys").
+Without a pretty link, `uri` has the extension the file is written with. Jekyll's
+`permalink` key needs a plugin (see "Handling front matter keys").
 
-In incremental builds, adding or removing a page or editing front matter
+In incremental builds, adding or removing a file or editing front matter
 rebuilds everything. Editing only a page's body rebuilds just that page, so
 a page that prints another page's `content` can be out of date until the
 next full build.
+
+### What is rendered
+
+| File | Liquid | Layout |
+| --- | --- | --- |
+| Has front matter | yes | the one it sets with `layout`, or its collection's |
+| `.css` or `.js` with front matter | yes | only one that the file itself sets |
+| Converted by a plugin, such as Markdown, even without front matter | yes | as above, or `default` if it becomes HTML |
+| Any other file without front matter, and every binary file | no | none |
+
+The last kind is copied as it is, so you can put scripts and programs on your
+site. They stay executable. To use Liquid in a file, start it with front matter,
+which can be empty:
+
+```css
+---
+---
+a { color: {{ site.link_color }}; }
+```
+
+`layout: null` means no layout, in any file.
+
+A stylesheet can have a layout too. With `layout: something.css`, it is put into
+`_layouts/something.css`, where that has `{{ content }}`.
 
 ## Data files
 
@@ -565,7 +643,7 @@ asd: qwe
   `https://example.com`) and `baseurl` (such as `/blog`, for a site in a
   subfolder) are used by `absolute_url` and `relative_url`, and `-s` serves
   the site at `baseurl`. `plugins`,
-  `theme`, `collections`, `pages`, `all_pages`, `data` and the names of
+  `theme`, `collections`, `prettify_extensions`, `pages`, `all_pages`, `data` and the names of
   your collections are reserved for the features described above.
 - `_data/` — optional. YAML files exposed to every template as `data`.
 - `_layouts/` — optional. A file sets `layout: default` in its front matter
@@ -573,23 +651,17 @@ asd: qwe
   `{{ content }}` and can themselves chain to another layout.
 - `_includes/` — optional. Available to any template via
   `{% include "header.html" %}`.
-- Anything else — templated as-is and written to the output with the same
-  relative path/extension. A `.php` file stays a `.php` file; a `.txt` stays
-  a `.txt`. No file type is treated specially unless a plugin handles it.
-- YAML front matter (`---` delimited block at the top of a file) is
-  optional per file. If present, its keys are exposed as `page` in that
-  file's template (and layout), and `layout:` is read from it. If absent,
-  the file is still templated with `site` available — it just isn't
-  wrapped in a layout, unless a plugin converts it to HTML (see "Handling
-  file types").
+- Anything else — part of the site. Files with YAML front matter (a `---`
+  delimited block at the top) are rendered, and so are those that a plugin
+  converts. The rest are copied as they are; see "What is rendered". HTML and
+  Markdown pages get pretty links, and every other file keeps its path and
+  extension: a `.php` file stays a `.php` file.
 - Any file or directory whose name starts with `_` or `.` is excluded from
   the output (this is how `_config.yml`, `_layouts/`, `_includes/`, and any
   private folder you create, e.g. `_drafts/`, stay out of the build). The
   exception is a collection's `directory`, if you set it to such a folder.
 - To leave out anything else, list it under `exclude` in `_config.yml`; see
   "Excluding files".
-- Files that aren't valid UTF-8 text (images, fonts, etc.) are copied
-  through unchanged rather than templated.
 
 ### Excluding files
 
@@ -631,6 +703,8 @@ src/
     associations.py # file type and front matter handlers from plugins
     builtin/        # included plugins: the built-in Liquid functions
     pages.py        # page data: front matter plus generated keys
+    prettify.py     # pretty links: which pages get a folder of their own
+    relative_links.py # keeps relative links working in those pages
     page_collections.py # collections defined in _config.yml, such as site.posts
     remote.py       # fetches plugin/theme git repositories
     site.py         # walks srcdir, applies templating/layouts/includes,
@@ -747,8 +821,8 @@ docker run --rm -v "$PWD/example/demo-site:/site/src:ro" \
 
 - No pagination.
 - No way to pin a plugin or theme to a tag or commit.
-- No asset pipeline (Sass, bundling, etc.) — freeform files pass through
-  Liquid only.
+- No asset pipeline (Sass, bundling, etc.) — stylesheets and scripts with
+  front matter pass through Liquid only.
 - Watch mode polls (default every 0.5s) rather than using OS file-change
   notifications, to keep the single-file binary dependency-free.
 - Incremental builds invalidate the whole cache (full rebuild) on any

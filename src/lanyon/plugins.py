@@ -22,7 +22,8 @@ Hooks (all optional - define only the ones you need):
 
     register(lanyon: Associations) -> None
         Called once, before any page is read. Associate functions with file
-        types and front matter keys - see lanyon/associations.py.
+        types and front matter keys, or change which file types get pretty
+        links - see lanyon/associations.py.
 
     before_build(site: dict) -> dict | None
         Called once, after _config.yml and all pages are read. Return a dict to replace
@@ -41,7 +42,8 @@ Hooks (all optional - define only the ones you need):
     before_render(site: dict, page: dict, body: str, path: Path) -> tuple[dict, str] | None
         Called per file, before Liquid rendering. Return (page, body) to
         override front matter/content for this file, or None to leave
-        them as-is.
+        them as-is. Neither this nor after_render is called for files that
+        are copied as they are, which have no front matter.
 
     after_render(site: dict, page: dict, rendered: str, path: Path) -> str | None
         Called per file, after Liquid rendering and layout application,
@@ -77,6 +79,7 @@ import liquid
 from . import builtin
 from .associations import Associations
 from .config import CONFIG_FILE_NAME
+from .prettify import parse_extension
 from .remote import Checkout
 
 PLUGINS_DIR_NAME = "_plugins"
@@ -162,11 +165,19 @@ def _call(plugin: ModuleType, hook_name: str, *args):
         return None
 
 
-def run_register(plugins: list[ModuleType]) -> Associations:
-    associations = Associations()
+def run_register(plugins: list[ModuleType], prettify_extensions: set[str] = frozenset()) -> Associations:
+    """prettify_extensions is the setting in _config.yml, which plugins can change."""
+    associations = Associations(prettify_extensions)
     for plugin in plugins:
         associations.plugin = plugin.__name__.removeprefix(f"{PACKAGE}.")
         _call(plugin, "register", associations)
+    chosen = set()
+    for value in associations.prettify_extensions if prettify_extensions else ():
+        try:
+            chosen.add(parse_extension(value))
+        except ValueError as exc:
+            print(f"WARNING: a plugin's {exc}, ignoring")
+    associations.prettify_extensions = chosen
     return associations
 
 

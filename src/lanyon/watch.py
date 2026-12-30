@@ -20,7 +20,7 @@ def _snapshot(src_root: Path, cache_path: Path) -> dict:
             st = path.stat()
         except OSError:
             continue
-        state[str(path.relative_to(src_root))] = (st.st_mtime_ns, st.st_size)
+        state[str(path.relative_to(src_root))] = (st.st_mtime_ns, st.st_size, st.st_mode)
     return state
 
 

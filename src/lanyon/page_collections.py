@@ -15,7 +15,7 @@ the collection's directory:
   one.
 - `uri` is where pages are written: a Liquid template, given the page as
   `page` (and `post`, in posts), `site` and `data`. Without it, they are
-  written to the same path as their source, like any other page.
+  written to the path of their source, like any other page.
 - Every other key is a default for that front matter key.
 
 A page's own front matter wins over `uri` and the other defaults.
@@ -41,7 +41,7 @@ POSTS = "posts"
 ALL_PAGES = "all_pages"
 
 # site.<name> already means something else.
-RESERVED_NAMES = (PAGES, ALL_PAGES, "data", "plugins", "theme")
+RESERVED_NAMES = (PAGES, ALL_PAGES, "data", "plugins", "theme", "prettify_extensions")
 # Top-level folders that already mean something else ("_remote" is a key in the incremental cache).
 RESERVED_DIRECTORIES = ("_data", "_includes", "_layouts", "_plugins", "_remote")
 

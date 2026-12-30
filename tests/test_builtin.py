@@ -25,7 +25,7 @@ class BuiltinTest(SiteTest):
     def check(self, cases, config="{}", files={}):
         """cases: {template: expected output}"""
         body = "\n".join(f"[[{template}]]" for template in cases)
-        self.write({"_config.yml": config, "_data/d.yaml": DATA, "a.txt": body, **files})
+        self.write({"_config.yml": config, "_data/d.yaml": DATA, "a.txt": "---\n---\n" + body, **files})
         self.assertNotIn("WARNING", self.build())
         results = re.findall(r"\[\[(.*?)\]\]", self.read("a.txt"), re.S)
         self.assertEqual(dict(zip(cases, results, strict=True)), cases)
@@ -59,7 +59,7 @@ class BuiltinTest(SiteTest):
             "{{ '/' | absolute_url }}": "https://example.com/blog/",
             "{{ 'https://x.org/a' | relative_url }} {{ '//x.org/a' | absolute_url }}": "https://x.org/a //x.org/a",
             "{{ nope | relative_url }}{{ nope | absolute_url }}": "",
-            "{{ site.pages.first | absolute_url }}": "https://example.com/blog/p.html",
+            "{{ site.pages.last | absolute_url }}": "https://example.com/blog/p/",
             "{% render 'link.html' %}": "/blog/x",
         }
         files = {"p.html": "---\n---\n", "_includes/link.html": "{{ '/x' | relative_url }}"}
@@ -79,7 +79,7 @@ class BuiltinTest(SiteTest):
             "{{ 'soon' | date_to_string }}{{ nope | date_to_rfc822 }}": "soon",
             "{{ data.d.day | date: '%Y/%m' }} {{ '2026-01-02' | date: '%d' }}": "2026/12 02",
         })
-        self.write({"a.txt": "{{ data.d.day | date_to_xmlschema }}"})
+        self.write({"a.txt": "---\n---\n{{ data.d.day | date_to_xmlschema }}"})
         self.build()
         self.assertRegex(self.read("a.txt"), r"^2026-12-09T00:00:00[+-]\d\d:\d\d$")
 
