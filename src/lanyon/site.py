@@ -17,7 +17,7 @@ from .data import DATA_DIR_NAME, load_data
 from .exclude import load_exclude
 from .frontmatter import parse_front_matter
 from .page_collections import collection_of, group_pages, load_collections
-from .pages import default_output, make_page, output_path, page_url, pages_fingerprint, read_pages, sync_uri
+from .pages import make_page, output_path, page_url, pages_fingerprint, read_pages, sync_uri
 from .plugins import (
     PLUGINS_DIR_NAME,
     load_plugins,
@@ -159,6 +159,16 @@ def _save_cache(cache_path: Path, state: dict) -> None:
     cache_path.write_text(json.dumps(state), encoding="utf-8")
 
 
+def _remove_empty_dirs(directory: Path, out_root: Path) -> None:
+    """Remove directory if nothing is left in it, then its parents, up to out_root."""
+    while directory != out_root:
+        try:
+            directory.rmdir()  # fails unless it's empty
+        except OSError:
+            return
+        directory = directory.parent
+
+
 def _render_file(
     env: Environment, layouts_dirs: list[Path], site: dict, rel: str, path: Path,
     page: dict | None, out_path: Path, plugins: list, associations: Associations,
@@ -261,7 +271,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
                 all_files.setdefault(str(path.relative_to(theme.path)), path)
 
     published = {rel: path for rel, path in all_files.items() if not is_excluded(Path(rel))}
-    # ... and what's in collections, even if their directory is excluded, as _posts/ is.
+    # ... and what's in collections, even if their directory starts with _.
     for rel, path in all_files.items():
         collection = collection_of(rel, collections)
         if collection and not is_excluded(Path(*Path(rel).parts[len(collection.directory):])):
@@ -312,7 +322,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     outputs = {}
     writers = {}
     for rel in published:
-        out_rel = default_output(rel, associations, collection_of(rel, collections), rel in pages)
+        out_rel = associations.output_path(rel)
         if rel in pages:
             out_rel = output_path(pages[rel], out_rel)
         if out_rel in writers:
@@ -352,6 +362,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
         out_path = out_root / out_rel
         if out_path.is_file():
             out_path.unlink()
+            _remove_empty_dirs(out_path.parent, out_root)
             print(f"removed {out_rel}")
             removed += 1
 

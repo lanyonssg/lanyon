@@ -7,8 +7,8 @@ Lanyon generates these attributes for each one:
 
     name        filename, e.g. "about.md"
     path        path relative to srcdir, e.g. "docs/about.md"
-    uri         where the page is served, and so where it is written, e.g.
-                "/docs/about.html"; "/docs/" for docs/index.html
+    uri         where the page is served, and so where it is written: the same
+                path as the source file, e.g. "/docs/about.html"
     url         the same as uri (Jekyll's name for it)
     dir         the directory part of uri, e.g. "/docs/"
     collection  see page_collections.py
@@ -41,10 +41,7 @@ from .page_collections import PAGES, URL_SAFE, Collection, collection_of, filena
 
 def page_url(out_rel: str) -> str:
     """The URL that serves a file at out_rel in builddir."""
-    path = PurePath(out_rel).as_posix()
-    if PurePath(out_rel).name in ("index.html", "index.htm"):
-        path = path[:path.rfind("/") + 1]
-    return "/" + quote(path, safe=URL_SAFE)
+    return "/" + quote(PurePath(out_rel).as_posix(), safe=URL_SAFE)
 
 
 def output_path(page: dict, default: str) -> str:
@@ -95,15 +92,6 @@ def make_page(rel: str, url: str, front_matter: dict, body: str) -> dict:
     }
 
 
-def default_output(rel: str, associations: Associations, collection: Collection | None, is_page: bool) -> str:
-    """Where a source file is written unless something says otherwise, relative to builddir."""
-    if collection is None:
-        return associations.output_path(rel)
-    # Flat: _posts/tech/2026-12-29-hello.md is posts/hello.html.
-    name = undated_name(rel) if is_page else PurePath(rel).name
-    return f"{collection.name}/{associations.output_path(name)}"
-
-
 def read_pages(
     files: dict[str, Path], associations: Associations, collections: dict[str, Collection], env: Environment,
     site: dict,
@@ -131,7 +119,7 @@ def read_pages(
         if collection:
             # Copied, so a plugin changing one page's value doesn't change every page's.
             front_matter = {**copy.deepcopy(collection.defaults), **front_matter}
-        page = make_page(rel, page_url(default_output(rel, associations, collection, True)), front_matter, body)
+        page = make_page(rel, page_url(associations.output_path(rel)), front_matter, body)
         page.setdefault("collection", collection.name if collection else PAGES)
         if (day := filename_date(rel)) is not None:
             page.setdefault("date", day)

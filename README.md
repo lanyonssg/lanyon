@@ -396,8 +396,7 @@ collections:
 ```
 
 There are no built-in collections: without the `posts` entry above, there is
-no `site.posts`, and `_posts/` is left out of the site like any other folder
-starting with `_`.
+no `site.posts`, and files in `posts/` are ordinary pages.
 
 Two lists always exist:
 
@@ -431,7 +430,7 @@ All of them are optional:
 
 | Key | Meaning |
 | --- | --- |
-| `directory` | The folder with the collection's files, relative to srcdir. Without it, `_<name>`, so `posts` is `_posts/`. |
+| `directory` | The folder with the collection's files, relative to srcdir. Without it, the folder with the collection's name, so `posts` is `posts/`. |
 | `uri` | Where its pages are written, as a pattern (see below). |
 | anything else | The default for that front matter key, such as `layout` or `category`. |
 
@@ -453,24 +452,34 @@ collections:
     directory: Notes/Runbooks
 ```
 
-- Subfolders don't affect the site: `_posts/tech/hello.md` is the same post as
-  `_posts/hello.md`, and only has a category if its front matter sets one
-  (`category: tech`).
+- Subfolders are kept in the page's address (see "URI patterns"), but they
+  don't set anything else: `posts/tech/hello.md` only has a category if its
+  front matter sets one (`category: tech`).
+- A folder only exists in the site if there is a file in it to publish.
 - Files and folders inside it starting with `_` or `.`, such as `.obsidian/`,
   are skipped. Every other text file is a page of the collection, with or
   without front matter.
-- Images and other binary files are copied to `/<collection>/`.
+- Images and other binary files are copied to the same path as in srcdir, even
+  if the collection has a `uri`.
 - If one collection's directory is inside another's, its files are only in the
   inner collection.
 - Lanyon warns if the directory doesn't exist.
+- Everything in the directory is in the collection, so a page that lists the
+  posts, such as `posts.html`, belongs outside `posts/`.
 
 ### URI patterns
 
-Without `uri`, a page is written to `/<collection>/` under its filename
-without the date: `_posts/2026-12-29-hello.md` is `/posts/hello.html` with a
-Markdown plugin.
+Without `uri`, a page is written to the same path as its source file, whatever
+its name, and only the extension can change. With a Markdown plugin:
 
-`uri` is a Liquid template. `page` has the page's front matter and the keys
+| Source | Written to |
+| --- | --- |
+| `docs/Some Page/SomeThing.md` | `docs/Some Page/SomeThing.html` |
+| `docs/some-dir/index.md` | `docs/some-dir/index.html` |
+| `posts/2026-12-29-hello.md` | `posts/2026-12-29-hello.html` |
+
+Set `uri` to use another structure. The source folders are then ignored, and
+only the pattern counts. It is a Liquid template. `page` has the page's front matter and the keys
 listed under "Page data" (in `posts`, you can also call it `post`). `site` and
 `data` are available too, and so is any filter, including those from plugins.
 `snake_case` is built into Lanyon: `What's New?` becomes `whats_new`. With
@@ -496,7 +505,7 @@ Each page has its front matter keys, plus these, which Lanyon generates:
 
 | Key | Example for `docs/about.html` |
 | --- | --- |
-| `uri` | `/docs/about.html` (`docs/index.html` is `/docs/`) |
+| `uri` | `/docs/about.html`, the path of the source file |
 | `url` | the same as `uri`; the name Jekyll uses |
 | `path` | `docs/about.html` |
 | `name` | `about.html` |
@@ -576,7 +585,7 @@ asd: qwe
 - Any file or directory whose name starts with `_` or `.` is excluded from
   the output (this is how `_config.yml`, `_layouts/`, `_includes/`, and any
   private folder you create, e.g. `_drafts/`, stay out of the build). The
-  exception is a collection's directory, such as `_posts/`.
+  exception is a collection's `directory`, if you set it to such a folder.
 - To leave out anything else, list it under `exclude` in `_config.yml`; see
   "Excluding files".
 - Files that aren't valid UTF-8 text (images, fonts, etc.) are copied
