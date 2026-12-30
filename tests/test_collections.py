@@ -26,7 +26,8 @@ class CollectionsTest(SiteTest):
             "_config.yml": "collections: {posts: , recipes: }",
             "index.html": names("pages", "posts", "recipes", "all_pages"),
             "posts/index.html": FM,
-            "posts/a.html": "{{ page.collection }} {{ page.title }} {{ page.slug }}",  # no front matter
+            "posts/a.html": FM + "{{ page.collection }} {{ page.title }} {{ page.slug }}",
+            "posts/tool.html": "{{ no front matter }}",
             "posts/tech/deep/b-c.html": FM + "{{ page.title }} {{ page.path }} {{ page.dir }}[{{ page.category }}]",
             "posts/tech/photo.png": b"\xff\xfe",
             "posts/_drafts/d.html": FM,
@@ -38,24 +39,24 @@ class CollectionsTest(SiteTest):
         self.assertEqual(self.read("index.html"), (
             "index.html |a.html b-c.html index.html |soup.html |a.html b-c.html index.html index.html soup.html "
         ))
-        self.assertEqual(self.read("posts/a.html"), "posts A a")
-        self.assertEqual(self.read("posts/tech/deep/b-c.html"), "B C posts/tech/deep/b-c.html /posts/tech/deep/[]")
+        self.assertEqual(self.read("posts/a/index.html"), "posts A a")
+        self.assertEqual(self.read("posts/tech/deep/b-c/index.html"), "B C posts/tech/deep/b-c.html /posts/tech/deep/b-c/[]")
         self.assertEqual(self.outputs(), [
-            "index.html", "posts/a.html", "posts/index.html", "posts/tech/deep/b-c.html", "posts/tech/photo.png",
-            "recipes/soup.html",
+            "index.html", "posts/a/index.html", "posts/index.html", "posts/tech/deep/b-c/index.html",
+            "posts/tech/photo.png", "posts/tool.html", "recipes/soup/index.html",
         ])
 
     def test_nothing_is_a_collection_unless_defined(self):
         self.write({"index.html": names("pages", "posts", "all_pages"), "_posts/a.html": FM, "posts/b.html": FM})
         self.build()
         self.assertEqual(self.read("index.html"), "b.html index.html ||b.html index.html ")
-        self.assertEqual(self.outputs(), ["index.html", "posts/b.html"])
+        self.assertEqual(self.outputs(), ["index.html", "posts/b/index.html"])
 
         # Defined, it is posts/. Jekyll's _posts/ means nothing.
         self.write({"_config.yml": "collections: [posts]"})
         self.build()
         self.assertEqual(self.read("index.html"), "index.html |b.html |b.html index.html ")
-        self.assertEqual(self.outputs(), ["index.html", "posts/b.html"])
+        self.assertEqual(self.outputs(), ["index.html", "posts/b/index.html"])
 
     def test_directory(self):
         self.write({
@@ -69,7 +70,7 @@ class CollectionsTest(SiteTest):
             "index.html": names("pages", "notes", "some-collection", "private", "missing"),
             "Notes/a.html": FM,
             "Notes/Other/b.html": FM,
-            "Notes/Run books/sub/My Page.html": "{{ page.uri }} {{ page.title }} {{ page.collection }}",
+            "Notes/Run books/sub/My Page.html": FM + "{{ page.uri }} {{ page.title }} {{ page.collection }}",
             "Notes/Run books/.obsidian/app.json": "{}",
             "Notes/Run booksish/c.html": FM,
             "NotesToo/d.html": FM,
@@ -79,26 +80,26 @@ class CollectionsTest(SiteTest):
         log = self.build()
         self.assertEqual(self.read("index.html"), "d.html index.html |a.html b.html c.html |My Page.html |e.html |")
         self.assertEqual(self.outputs(), [
-            "Notes/Other/b.html", "Notes/Run books/sub/My Page.html", "Notes/Run booksish/c.html", "Notes/a.html",
-            "NotesToo/d.html", "_vault/Public/e.html", "index.html",
+            "Notes/Other/b/index.html", "Notes/Run books/sub/My Page/index.html", "Notes/Run booksish/c/index.html",
+            "Notes/a/index.html", "NotesToo/d/index.html", "_vault/Public/e/index.html", "index.html",
         ])
-        self.assertEqual(self.read("Notes/Run books/sub/My Page.html"),
-                         "/Notes/Run%20books/sub/My%20Page.html My Page some-collection")
+        self.assertEqual(self.read("Notes/Run books/sub/My Page/index.html"),
+                         "/Notes/Run%20books/sub/My%20Page/ My Page some-collection")
         self.assertIn("collection missing is empty", log)
         self.assertEqual(log.count("WARNING"), 1)
 
     def test_folders(self):
         self.write({
             "_config.yml": "collections:\n  docs: {directory: docs/Documentation}\n",
-            "docs/Documentation/Some Page/Some Page Info.html": "{{ page.title }} {{ page.dir }}",
-            "docs/Documentation/some-dir/index.html": "{{ page.title }} {{ page.uri }}",
+            "docs/Documentation/Some Page/Some Page Info.html": FM + "{{ page.title }} {{ page.dir }}",
+            "docs/Documentation/some-dir/index.html": FM + "{{ page.title }} {{ page.uri }}",
             "docs/Documentation/gone/deep/x.html": "",
         })
         (self.src / "docs/Documentation/empty").mkdir()
         self.build(incremental=True)
-        self.assertEqual(self.read("docs/Documentation/Some Page/Some Page Info.html"),
-                         "Some Page Info /docs/Documentation/Some%20Page/")
-        self.assertEqual(self.read("docs/Documentation/some-dir/index.html"), "Index /docs/Documentation/some-dir/index.html")
+        self.assertEqual(self.read("docs/Documentation/Some Page/Some Page Info/index.html"),
+                         "Some Page Info /docs/Documentation/Some%20Page/Some%20Page%20Info/")
+        self.assertEqual(self.read("docs/Documentation/some-dir/index.html"), "Index /docs/Documentation/some-dir/")
         self.assertFalse((self.out / "docs/Documentation/empty").exists())
 
         (self.src / "docs/Documentation/gone/deep/x.html").unlink()
@@ -110,19 +111,19 @@ class CollectionsTest(SiteTest):
         self.write({
             "_config.yml": "collections:\n  documentation: {directory: docs/Documentation}\n",
             "index.html": FM + "{% for p in site.documentation %}{{ p.title }}={{ p.uri }};{% endfor %}",
-            "docs/Documentation/index.html": "top",
-            "docs/Documentation/Some Page/index.html": "nested",
+            "docs/Documentation/index.html": FM + "top",
+            "docs/Documentation/Some Page/index.html": FM + "nested",
         })
         self.assertNotIn("WARNING", self.build())
         self.assertEqual(self.read("index.html"),
-                         "Index=/docs/Documentation/Some%20Page/index.html;Index=/docs/Documentation/index.html;")
+                         "Index=/docs/Documentation/Some%20Page/;Index=/docs/Documentation/;")
         self.assertEqual(self.read("docs/Documentation/index.html"), "top")
         self.assertEqual(self.read("docs/Documentation/Some Page/index.html"), "nested")
 
-    def test_paths_are_verbatim_unless_uri_is_set(self):
+    def test_paths_are_verbatim_without_pretty_links_unless_uri_is_set(self):
         self.write({
-            "_plugins/md.py": "def register(lanyon):\n    lanyon.file_type('.md', lambda c, page, site: c, output='.html')\n",
-            "_config.yml": "collections:\n  docs: {directory: Docs}\n",
+            "_plugins/md.py": "def register(lanyon):\n    lanyon.file_type('.md', lambda c, page, site: c, output='.html', needs_front_matter=False)\n",
+            "_config.yml": "prettify_extensions: []\ncollections:\n  docs: {directory: Docs}\n",
             "SomeThing.md": "{{ page.uri }}",
             "some-dir/index.md": "{{ page.uri }}",
             "some-dir/SoMeThInG.md": "---\ntitle: Something\nuri: /something/\n---\n{{ page.uri }}",
@@ -152,7 +153,7 @@ class CollectionsTest(SiteTest):
         })
         self.build()
         self.assertEqual(self.read("index.html"),
-                         "posts posts: /posts/2026-01-02-new.html /posts/2026-01-01-old.html;docs Notes/Docs: /Notes/Docs/d.html;empty Notes:;")
+                         "posts posts: /posts/2026-01-02-new/ /posts/2026-01-01-old/;docs Notes/Docs: /Notes/Docs/d/;empty Notes:;")
 
         self.write({"_config.yml": ""})
         self.build()
@@ -166,14 +167,14 @@ class CollectionsTest(SiteTest):
             ),
             "_layouts/doc.html": "[{{ content }}]",
             "_plugins/p.py": "def before_build(site):\n    site['docs'][0]['tags'].append('y')\n",
-            "Docs/a.html": "{{ page.category }} {{ page.tags | join: ',' }}",
+            "Docs/a.html": FM + "{{ page.category }} {{ page.tags | join: ',' }}",
             "Docs/b.html": "---\ncategory: own\nlayout:\n---\n{{ page.category }} {{ page.tags | join: ',' }}",
             "c.html": FM + "{{ page.category }}",
         })
         self.build()
         self.assertEqual(self.read("general/a.html"), "[general x,y]")
         self.assertEqual(self.read("own/b.html"), "own x")
-        self.assertEqual(self.read("c.html"), "")
+        self.assertEqual(self.read("c/index.html"), "")
 
     def test_uri_setting(self):
         self.write({
@@ -200,12 +201,12 @@ class CollectionsTest(SiteTest):
                 "  posts: {uri: \"{{ site.base }}/{{ post.date | date: '%Y/%m' }}/{{ page.slug | shout }}/\"}\n"
                 "  notes: {uri: '/n/{{ page.slug }}'}\n"
             ),
-            "posts/2026-01-05-a.html": "",
-            "notes/v1.2.html": "",
+            "posts/2026-01-05-a.html": FM,
+            "notes/v1.2.html": FM,
             "notes/up.html": "---\nslug: ../../../escape\n---\n",
         })
         self.assertIn("invalid uri", self.build())
-        self.assertEqual(self.outputs(), ["blog/2026/01/A/index.html", "n/v1.2.html", "notes/up.html"])
+        self.assertEqual(self.outputs(), ["blog/2026/01/A/index.html", "n/v1.2.html", "notes/up/index.html"])
 
     def test_same_uri_warns(self):
         self.write({"_config.yml": "collections: {posts: {uri: '/{{ post.slug }}'}}", "posts/a/x.html": FM, "posts/b/x.html": FM})
@@ -263,7 +264,7 @@ class CollectionsTest(SiteTest):
         self.assertEqual(self.outputs(), ["blog/two.html", "index.html"])
 
     def test_dev_server_finds_uris_without_extension(self):
-        self.write({"_config.yml": URI, "posts/a.html": "hi"})
+        self.write({"_config.yml": URI, "posts/a.html": FM + "hi"})
         self.build()
 
         class Quiet(Handler):

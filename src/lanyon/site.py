@@ -4,9 +4,10 @@ import json
 import shutil
 import sys
 import tempfile
-from functools import lru_cache
+from functools import lru_cache, partial
 from importlib.metadata import version
 from pathlib import Path
+from typing import Callable
 
 from liquid import Environment
 from liquid import FileSystemLoader
@@ -17,7 +18,7 @@ from .data import DATA_DIR_NAME, load_data
 from .exclude import load_exclude
 from .frontmatter import parse_front_matter
 from .page_collections import collection_of, group_pages, load_collections
-from .pages import make_page, output_path, page_url, pages_fingerprint, read_pages, sync_uri
+from .pages import output_path, page_url, pages_fingerprint, read_pages, sync_uri
 from .plugins import (
     PLUGINS_DIR_NAME,
     load_plugins,
@@ -28,6 +29,8 @@ from .plugins import (
     run_register,
     run_register_filters,
 )
+from .prettify import SETTING as PRETTIFY_SETTING, load_prettify_extensions
+from .relative_links import HTML_TYPES, fix_links, index_addresses
 from .remote import fetch_all
 
 LAYOUTS_DIR_NAME = "_layouts"
@@ -74,23 +77,33 @@ def _is_special(rel: str) -> bool:
     return head in (DATA_DIR_NAME, LAYOUTS_DIR_NAME, INCLUDES_DIR_NAME, PLUGINS_DIR_NAME, REMOTE_STATE_PREFIX)
 
 
-def resolve_layout_path(layouts_dirs: list[Path], layout_name: str) -> Path | None:
-    """Find a layout in the first of layouts_dirs that has it (the site's, then the theme's)."""
+def resolve_layout_path(layouts_dirs: list[Path], layout_name: str, file_type: str) -> Path | None:
+    """Find a layout in the first of layouts_dirs that has it (the site's, then the theme's).
+
+    file_type is the extension of the file that the layout is for.
+    """
     for layouts_dir in layouts_dirs:
         candidate = layouts_dir / layout_name
         if candidate.exists():
             return candidate
-        # Allow `layout: default` to match `_layouts/default.html` etc.
-        matches = list(layouts_dir.glob(f"{layout_name}.*"))
+        # Allow `layout: default` to match `_layouts/default.html` etc. A page
+        # doesn't get one made for stylesheets or scripts.
+        matches = sorted(
+            path for path in layouts_dir.glob(f"{layout_name}.*")
+            if path.suffix == file_type or path.suffix not in (".css", ".js")
+        )
         if matches:
-            return matches[0]
+            return min(matches, key=lambda path: (path.suffix != file_type, path.suffix != ".html"))
     return None
 
 
-def apply_layouts(env: Environment, layouts_dirs: list[Path], content: str, layout_name: str, site: dict, page: dict) -> str:
+def apply_layouts(
+    env: Environment, layouts_dirs: list[Path], content: str, layout_name: str, site: dict, page: dict,
+    file_type: str,
+) -> str:
     depth = 0
     while layout_name and depth < MAX_LAYOUT_DEPTH:
-        layout_path = resolve_layout_path(layouts_dirs, layout_name)
+        layout_path = resolve_layout_path(layouts_dirs, layout_name, file_type)
         if layout_path is None:
             print(f"WARNING: layout '{layout_name}' not found in {', '.join(map(str, layouts_dirs))}, skipping")
             break
@@ -169,21 +182,20 @@ def _remove_empty_dirs(directory: Path, out_root: Path) -> None:
         directory = directory.parent
 
 
+def _copy_file(path: Path, out_path: Path) -> None:
+    """Copy a file as it is, including whether it is executable."""
+    try:
+        shutil.copy2(path, out_path)
+    except PermissionError:  # the last copy is read-only, as its source was
+        out_path.unlink()
+        shutil.copy2(path, out_path)
+
+
 def _render_file(
     env: Environment, layouts_dirs: list[Path], site: dict, rel: str, path: Path,
-    page: dict | None, out_path: Path, plugins: list, associations: Associations,
+    page: dict, out_path: Path, plugins: list, associations: Associations, fix: Callable[[str], str],
 ) -> None:
-    """Render one file. page is its entry in site.all_pages, if it has one."""
-    try:
-        raw = path.read_text(encoding="utf-8") if page is None else None
-    except (UnicodeDecodeError, ValueError):
-        # Binary file (image, font, etc.) - pass through untouched.
-        shutil.copy2(path, out_path)
-        print(f"copied  {out_path.name}")
-        return
-
-    if page is None:
-        page = make_page(rel, page_url(associations.output_path(rel)), *parse_front_matter(raw))
+    """Render one file. page is its page data, and fix corrects the relative links in HTML."""
     # A copy, so before_render hooks don't change what later pages see in
     # site.pages depending on build order.
     front_matter, body = dict(page), page.get("content", "")
@@ -201,13 +213,16 @@ def _render_file(
     layout_name = front_matter.get("layout")
     if "layout" not in front_matter and associations.becomes_html(rel):
         # Converted Markdown is only a fragment of a page, so it needs a layout.
-        if resolve_layout_path(layouts_dirs, DEFAULT_LAYOUT):
+        if resolve_layout_path(layouts_dirs, DEFAULT_LAYOUT, out_path.suffix):
             layout_name = DEFAULT_LAYOUT
     if layout_name:
         if layouts_dirs:
-            rendered = apply_layouts(env, layouts_dirs, rendered, layout_name, site, front_matter)
+            rendered = apply_layouts(env, layouts_dirs, rendered, layout_name, site, front_matter, out_path.suffix)
         else:
             print(f"WARNING: {path} sets layout '{layout_name}' but {LAYOUTS_DIR_NAME}/ does not exist")
+
+    if out_path.suffix.lower() in HTML_TYPES:
+        rendered = fix(rendered)
 
     rendered = run_after_render(plugins, site, front_matter, rendered, path)
 
@@ -217,8 +232,11 @@ def _render_file(
 def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file: str | None = None) -> None:
     """Build the site.
 
+    Files with front matter are rendered, and so are those of a type that a
+    plugin converts without it. All others are copied as they are.
+
     With incremental=False (the default), every publishable file is
-    re-rendered on every run - this is the original, simplest-possible
+    written again on every run - this is the original, simplest-possible
     behaviour.
 
     With incremental=True, lanyon keeps a small cache (by default under the
@@ -228,8 +246,8 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     output, are re-rendered, and
     files removed from the source tree are removed from the output. A full
     rebuild is forced by an upgrade of lanyon, or any change to `_config.yml`, `_data/`, `_layouts/`,
-    `_includes/`, `_plugins/`, a plugin/theme repository, or the set of pages
-    or their front matter (which site.pages and the other collections expose to every page), since
+    `_includes/`, `_plugins/`, a plugin/theme repository, the set of files, or the
+    front matter of a page (which site.pages and the other collections expose to every page), since
     lanyon doesn't track which pages depend on which layout/include, and a
     plugin hook can touch anything.
 
@@ -259,6 +277,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     # Validate these settings before fetching anything.
     collections = load_collections(site)
     exclude = load_exclude(site)
+    prettify_extensions = load_prettify_extensions(site)
     plugin_checkouts, theme = fetch_all(site)
 
     all_files = {
@@ -285,7 +304,8 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
 
     # Plugins come first: a page's URL depends on what they do to its file type.
     plugins = load_plugins(src_root, plugin_checkouts)
-    associations = run_register(plugins)
+    associations = run_register(plugins, prettify_extensions, site)
+    site[PRETTIFY_SETTING] = sorted(associations.prettify_extensions)
 
     site["data"] = data = load_data(all_files)
 
@@ -304,7 +324,8 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     env = Environment(loader=loader, globals={"site": site, "data": data})
     run_register_filters(plugins, env)
 
-    pages = read_pages(published, associations, collections, env, site)
+    sources = read_pages(published, associations, collections, env, site)
+    pages = sources.pages
     fingerprint = pages_fingerprint(pages)  # before any plugin changes them
     all_pages = list(pages.values())
     site.update(group_pages(pages, collections))
@@ -321,10 +342,13 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     # Where each file is written, now that plugins have had their say.
     outputs = {}
     writers = {}
+    addresses = {}
     for rel in published:
-        out_rel = associations.output_path(rel)
+        out_rel, url = sources.defaults.get(rel, (rel, page_url(rel)))
         if rel in pages:
-            out_rel = output_path(pages[rel], out_rel)
+            out_rel = output_path(pages[rel], out_rel, url)
+            url = pages[rel]["uri"]
+        addresses[rel] = (out_rel, associations.output_path(rel) if rel in sources.defaults else rel, url)
         if out_rel in writers:
             print(f"WARNING: {writers[out_rel]} and {rel} are both written to {out_rel}")
         outputs[rel] = out_rel
@@ -333,10 +357,12 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     new_state = {}
     for rel, path in all_files.items():
         st = path.stat()
-        new_state[rel] = [st.st_mtime_ns, st.st_size, outputs.get(rel)]
+        new_state[rel] = [st.st_mtime_ns, st.st_size, outputs.get(rel), st.st_mode]
     for checkout in plugin_checkouts + ([theme] if theme else []):
         new_state[f"{REMOTE_STATE_PREFIX}/{checkout.path.name}"] = checkout.commit
-    new_state[PAGES_STATE_KEY] = fingerprint
+    # Relative links in a page can depend on which files there are, and where.
+    locations = repr(sorted(addresses.items())).encode("utf-8", "surrogatepass")
+    new_state[PAGES_STATE_KEY] = [fingerprint, hashlib.sha256(locations).hexdigest()]
     new_state[PROGRAM_STATE_KEY] = program_fingerprint()
 
     old_state = _load_cache(cache_path) if incremental else {}
@@ -368,6 +394,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
 
     written = 0
     skipped = 0
+    known = index_addresses(addresses)
     for rel, path in published.items():
         out_path = out_root / outputs[rel]
         # is_file: the build folder can be emptied while the cache is kept.
@@ -376,13 +403,20 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
             continue
 
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        _render_file(env, layouts_dirs, site, rel, path, pages.get(rel), out_path, plugins, associations)
-        print(f"wrote   {rel}" + (f" -> {outputs[rel]}" if outputs[rel] != rel else ""))
+        page = pages.get(rel) or sources.unlisted.get(rel)
+        if page is None:
+            _copy_file(path, out_path)
+        else:
+            _, plain, address = addresses[rel]
+            pretty = address == sources.defaults[rel][1] and outputs[rel] != plain
+            fix = partial(fix_links, rel=rel, address=address, pretty=pretty, known=known)
+            _render_file(env, layouts_dirs, site, rel, path, page, out_path, plugins, associations, fix)
+        print(("wrote   " if page else "copied  ") + rel + (f" -> {outputs[rel]}" if outputs[rel] != rel else ""))
         written += 1
 
     if incremental:
         _save_cache(cache_path, new_state)
         print(f"incremental build: {written} written, {skipped} unchanged, {removed} removed"
-              + (" (full rebuild - lanyon, config, data, layout, include, plugin, theme or page front matter changed)" if full_rebuild else ""))
+              + (" (full rebuild - lanyon, config, data, layout, include, plugin, theme, page front matter or set of files changed)" if full_rebuild else ""))
 
     run_after_build(plugins, site, out_root)

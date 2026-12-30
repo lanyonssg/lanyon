@@ -56,19 +56,21 @@ class PagesTest(SiteTest):
             "_layouts/default.html": "---\ntitle: Layout\n---\n",
         })
         self.build()
-        self.assertEqual(self.read("index.html"), "About=/z/about.html;=/empty.txt;Home=/index.html;")
+        self.assertEqual(self.read("index.html"), "About=/z/about/;=/empty.txt;Home=/;")
 
     def test_page_attributes(self):
         show = "{{ page.name }} {{ page.path }} {{ page.uri }} {{ page.url }} {{ page.dir }}"
         self.write({
             "d/a.html": f"---\ntitle: A\n---\n{show}",
-            "d/plain.html": show,
+            "d/index.html": f"---\n---\n{show}",
+            "d/a.txt": f"---\n---\n{show}",
             "d/set.html": f"---\nname: Bob\npath: p\ndir: d\ncontent: ignored\n---\n{show}",
         })
         self.build()
-        self.assertEqual(self.read("d/a.html"), "a.html d/a.html /d/a.html /d/a.html /d/")
-        self.assertEqual(self.read("d/plain.html"), "plain.html d/plain.html /d/plain.html /d/plain.html /d/")
-        self.assertEqual(self.read("d/set.html"), "Bob p /d/set.html /d/set.html d")
+        self.assertEqual(self.read("d/a/index.html"), "a.html d/a.html /d/a/ /d/a/ /d/a/")
+        self.assertEqual(self.read("d/index.html"), "index.html d/index.html /d/ /d/ /d/")
+        self.assertEqual(self.read("d/a.txt"), "a.txt d/a.txt /d/a.txt /d/a.txt /d/")
+        self.assertEqual(self.read("d/set/index.html"), "Bob p /d/set/ /d/set/ d")
 
     def test_front_matter_moves_a_page(self):
         show = "---\n{{ page.uri }} {{ page.url }} {{ page.dir }}"
@@ -83,7 +85,7 @@ class PagesTest(SiteTest):
         self.assertEqual(self.read("about/index.html"), "/about/ /about/ /about/")
         self.assertEqual(self.read("team/us.html"), "/team/us /team/us /team/")
         for name in "cde":
-            self.assertEqual(self.read(f"{name}.html"), f"/{name}.html /{name}.html /")
+            self.assertEqual(self.read(f"{name}/index.html"), f"/{name}/ /{name}/ /{name}/")
         self.assertFalse((self.tmp / "escape.html").exists())
 
     def test_plugins_move_a_page_by_uri_or_url(self):
@@ -130,7 +132,7 @@ class PagesTest(SiteTest):
             ),
         })
         self.assertNotIn("WARNING", self.build())
-        self.assertEqual(self.read("a.html"), "HI! HI? HI inc hi a,b yes 2026")
+        self.assertEqual(self.read("a/index.html"), "HI! HI? HI inc hi a,b yes 2026")
 
     def test_incremental(self):
         self.write({"index.html": LIST, "a.html": "---\ntitle: A\n---\nx"})
@@ -140,19 +142,19 @@ class PagesTest(SiteTest):
         # Body only: just that page.
         self.write({"a.html": "---\ntitle: A\n---\nlonger"})
         self.assertIn("1 written", self.build(incremental=True))
-        self.assertEqual(self.read("a.html"), "longer")
+        self.assertEqual(self.read("a/index.html"), "longer")
 
         # Front matter, a new page and a removed page all reach the listing.
         self.write({"a.html": "---\ntitle: AA\n---\nlonger"})
         self.build(incremental=True)
-        self.assertEqual(self.read("index.html"), "AA=/a.html;Home=/index.html;")
+        self.assertEqual(self.read("index.html"), "AA=/a/;Home=/;")
         self.write({"b.html": "---\ntitle: B\n---\n"})
         self.build(incremental=True)
-        self.assertEqual(self.read("index.html"), "AA=/a.html;B=/b.html;Home=/index.html;")
+        self.assertEqual(self.read("index.html"), "AA=/a/;B=/b/;Home=/;")
         (self.src / "a.html").unlink()
         self.build(incremental=True)
-        self.assertEqual(self.read("index.html"), "B=/b.html;Home=/index.html;")
-        self.assertFalse((self.out / "a.html").exists())
+        self.assertEqual(self.read("index.html"), "B=/b/;Home=/;")
+        self.assertFalse((self.out / "a").exists())
 
     def test_incremental_restores_missing_files(self):
         self.write({"index.html": "home", "a/b.txt": "b", "c.txt": "c"})

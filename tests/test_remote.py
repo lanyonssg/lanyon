@@ -116,7 +116,7 @@ class BuildTest(unittest.TestCase):
         self.write(self.src, {
             "_config.yml": f"plugins:\n  - {b}\n  - {a}\n",
             "_plugins/local.py": hook.format("L"),
-            "index.html": "x",
+            "index.html": "---\n---\nx",
         })
         self.build()
         self.assertEqual(self.read("index.html"), "xbaL")
@@ -127,7 +127,7 @@ class BuildTest(unittest.TestCase):
             self.repo(name, {"plugin.py": plugin, "vendor/lib.py": f"V = '{name}'"})
             for name in ("a.b", "c-d")
         ]
-        self.write(self.src, {"_config.yml": f"plugins: {urls}\n", "index.html": "x"})
+        self.write(self.src, {"_config.yml": f"plugins: {urls}\n", "index.html": "---\n---\nx"})
         self.build()
         self.assertEqual(self.read("index.html"), "xa.bc-d")
 
@@ -138,7 +138,7 @@ class BuildTest(unittest.TestCase):
             "_layouts/post.html": "theme post",
             "_includes/head.html": "theme-head ",
             "_includes/foot.html": "theme-foot ",
-            "assets/a.css": "theme {{ site.color }}",
+            "assets/a.css": "---\n---\ntheme {{ site.color }}",
             "assets/b.css": "theme",
         })
         self.write(self.src, {
@@ -151,7 +151,7 @@ class BuildTest(unittest.TestCase):
         })
         self.build(incremental=True)
         self.assertEqual(self.read("index.html"), "theme-head site-foot hi")
-        self.assertEqual(self.read("post.html"), "site post")
+        self.assertEqual(self.read("post/index.html"), "site post")
         self.assertEqual(self.read("assets/a.css"), "theme red")
         self.assertEqual(self.read("assets/b.css"), "site")
         self.assertFalse((self.out / "README.md").exists())
@@ -191,7 +191,7 @@ class BuildTest(unittest.TestCase):
         self.write(self.src, {
             "_config.yml": f"theme: {theme}\nplugins: ['{listed}', '{wiki}']\n",
             "_plugins/local.py": hook.format("L"),
-            "index.html": "x{{ site.name }}",
+            "index.html": "---\n---\nx{{ site.name }}",
         })
         log = self.build(incremental=True)
         self.assertEqual(self.read("index.html"), "xdtslL")
@@ -228,7 +228,7 @@ class BuildTest(unittest.TestCase):
             self.repo(f"{owner}/markdown", {"plugin.py": plugin, "vendor/lib.py": f"V = '{owner}'"})
             for owner in ("a", "b")
         ]
-        self.write(self.src, {"_config.yml": f"plugins: {urls}\n", "index.html": "x"})
+        self.write(self.src, {"_config.yml": f"plugins: {urls}\n", "index.html": "---\n---\nx"})
         self.build()
         self.assertEqual(self.read("index.html"), "xab")
 

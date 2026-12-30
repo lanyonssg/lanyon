@@ -11,7 +11,7 @@ class DataTest(SiteTest):
             "_layouts/default.html": "layout={{ data.dataobject.asd }} {{ content }}",
             "_includes/inc.html": "include={{ data.dataobject.asd }}",
             "index.html": "---\nlayout: default\n---\npage={{ data.dataobject.asd }} {% include 'inc.html' %}",
-            "plain.txt": "{{ data.dataobject.asd }} {{ site.data.dataobject.asd }}",
+            "plain.txt": "---\n---\n{{ data.dataobject.asd }} {{ site.data.dataobject.asd }}",
         })
         self.build()
         self.assertEqual(self.read("index.html"), "layout=qwe page=qwe include=qwe")
@@ -24,13 +24,13 @@ class DataTest(SiteTest):
             "_data/team.yaml": "name: Core\n",
             "_data/team/members.yaml": "- Ann\n",
             "_data/notes.txt": "{not data",
-            "a.txt": "{% for n in data.nav %}{{ n }},{% endfor %}{{ data.team.name }}:{{ data.team.members[0] }}",
+            "a.txt": "---\n---\n{% for n in data.nav %}{{ n }},{% endfor %}{{ data.team.name }}:{{ data.team.members[0] }}",
         })
         self.build()
         self.assertEqual(self.read("a.txt"), "a,b,Core:Ann")
 
     def test_name_clash_warns(self):
-        self.write({"_data/x.yaml": "one", "_data/x.yml": "two", "_data/x/y.yaml": "three", "a.txt": "{{ data.x }}"})
+        self.write({"_data/x.yaml": "one", "_data/x.yml": "two", "_data/x/y.yaml": "three", "a.txt": "---\n---\n{{ data.x }}"})
         log = self.build()
         self.assertIn("_data/x.yml has the same name", log)
         self.assertIn("_data/x/y.yaml has the same name", log)
@@ -42,7 +42,7 @@ class DataTest(SiteTest):
             self.build()
 
     def test_missing_data_dir(self):
-        self.write({"a.txt": "[{{ data.x.y }}]"})
+        self.write({"a.txt": "---\n---\n[{{ data.x.y }}]"})
         self.build()
         self.assertEqual(self.read("a.txt"), "[]")
 
@@ -50,13 +50,13 @@ class DataTest(SiteTest):
         self.write({
             "_plugins/p.py": "def before_build(site):\n    return {**site, 'data': {**site['data'], 'gen': 1}}\n",
             "_data/x.yaml": "2",
-            "a.txt": "{{ data.gen }}{{ data.x }}",
+            "a.txt": "---\n---\n{{ data.gen }}{{ data.x }}",
         })
         self.build()
         self.assertEqual(self.read("a.txt"), "12")
 
     def test_change_rebuilds_incrementally(self):
-        self.write({"_data/x.yaml": "old", "a.txt": "{{ data.x }}"})
+        self.write({"_data/x.yaml": "old", "a.txt": "---\n---\n{{ data.x }}"})
         self.build(incremental=True)
         self.write({"_data/x.yaml": "newer"})
         self.build(incremental=True)
