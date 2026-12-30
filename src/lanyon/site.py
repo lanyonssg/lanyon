@@ -2,7 +2,10 @@
 import hashlib
 import json
 import shutil
+import sys
 import tempfile
+from functools import lru_cache
+from importlib.metadata import version
 from pathlib import Path
 
 from liquid import Environment
@@ -11,6 +14,7 @@ from liquid import FileSystemLoader
 from .associations import Associations
 from .config import load_site_config
 from .data import DATA_DIR_NAME, load_data
+from .exclude import load_exclude
 from .frontmatter import parse_front_matter
 from .page_collections import collection_of, group_pages, load_collections
 from .pages import make_page, output_path, page_url, pages_fingerprint, read_pages, sync_uri
@@ -35,6 +39,8 @@ CONFIG_FILE_NAME = "_config.yml"
 REMOTE_STATE_PREFIX = "_remote"
 # ... and the fingerprint of every page.
 PAGES_STATE_KEY = "_site.pages"
+# ... and the fingerprint of Lanyon itself.
+PROGRAM_STATE_KEY = "_lanyon.program"
 
 MAX_LAYOUT_DEPTH = 10
 
@@ -55,14 +61,14 @@ def is_excluded(rel_path: Path) -> bool:
 
 
 def _is_special(rel: str) -> bool:
-    """True for files that can affect *other* pages: config, data, layouts, includes, plugins, theme,
+    """True for what can affect *other* pages: Lanyon itself, config, data, layouts, includes, plugins, theme,
     and the front matter of every page (through site.pages, site.posts and so on).
 
     A change to any of these invalidates the incremental cache entirely,
     since we don't track which pages depend on which layout/include, and a
     plugin hook can touch anything.
     """
-    if rel in (CONFIG_FILE_NAME, PAGES_STATE_KEY):
+    if rel in (CONFIG_FILE_NAME, PAGES_STATE_KEY, PROGRAM_STATE_KEY):
         return True
     head = rel.split("/", 1)[0]
     return head in (DATA_DIR_NAME, LAYOUTS_DIR_NAME, INCLUDES_DIR_NAME, PLUGINS_DIR_NAME, REMOTE_STATE_PREFIX)
@@ -119,6 +125,24 @@ def default_cache_path(src_root: Path, out_root: Path) -> Path:
 
 def resolve_cache_path(src_root: Path, out_root: Path, cache_file: str | None) -> Path:
     return Path(cache_file).resolve() if cache_file else default_cache_path(src_root, out_root)
+
+
+@lru_cache(maxsize=None)
+def program_fingerprint() -> str:
+    """Changes when Lanyon is upgraded, as another version can render the same files differently.
+
+    It is made from the program's own files, not __version__, which isn't
+    changed for each release.
+    """
+    digest = hashlib.sha256()
+    if getattr(sys, "frozen", False):  # the PyInstaller binary, which includes python-liquid
+        files = [Path(sys.executable)]
+    else:
+        files = sorted(Path(__file__).parent.rglob("*.py"))
+        digest.update(version("python-liquid").encode("utf-8"))
+    for path in files:
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
 
 
 def _load_cache(cache_path: Path) -> dict:
@@ -200,9 +224,10 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     With incremental=True, lanyon keeps a small cache (by default under the
     system temp dir - see default_cache_path; override with cache_file) of
     each source file's mtime/size. On the next incremental build, only files that
-    are new or changed since the cache was written are re-rendered, and
+    are new or changed since the cache was written, or missing from the
+    output, are re-rendered, and
     files removed from the source tree are removed from the output. A full
-    rebuild is forced by any change to `_config.yml`, `_data/`, `_layouts/`,
+    rebuild is forced by an upgrade of lanyon, or any change to `_config.yml`, `_data/`, `_layouts/`,
     `_includes/`, `_plugins/`, a plugin/theme repository, or the set of pages
     or their front matter (which site.pages and the other collections expose to every page), since
     lanyon doesn't track which pages depend on which layout/include, and a
@@ -216,6 +241,9 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     Theme: the repository named by `theme:` in _config.yml provides
     `_layouts/`, `_includes/`, and `assets/`. A file at the same path in
     srcdir overrides the theme's.
+
+    Files that match `exclude:` in _config.yml aren't published (see
+    lanyon/exclude.py for the patterns).
     """
     src_root = Path(src_dir).resolve()
     out_root = Path(out_dir).resolve()
@@ -230,6 +258,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     site = load_site_config(src_root)
     # Validate these settings before fetching anything.
     collections = load_collections(site)
+    exclude = load_exclude(site)
     plugin_checkouts, theme = fetch_all(site)
 
     all_files = {
@@ -247,6 +276,8 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
         collection = collection_of(rel, collections)
         if collection and not is_excluded(Path(*Path(rel).parts[len(collection.directory):])):
             published[rel] = path
+    # Only from what's published: excluding *.yaml doesn't affect _config.yml or _data/.
+    published = {rel: path for rel, path in published.items() if not any(p.matches(rel) for p in exclude)}
     for collection in collections.values():
         directory = src_root.joinpath(*collection.directory)
         if not directory.is_dir():
@@ -306,6 +337,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     for checkout in plugin_checkouts + ([theme] if theme else []):
         new_state[f"{REMOTE_STATE_PREFIX}/{checkout.path.name}"] = checkout.commit
     new_state[PAGES_STATE_KEY] = fingerprint
+    new_state[PROGRAM_STATE_KEY] = program_fingerprint()
 
     old_state = _load_cache(cache_path) if incremental else {}
 
@@ -337,11 +369,12 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     written = 0
     skipped = 0
     for rel, path in published.items():
-        if not full_rebuild and old_state.get(rel) == new_state.get(rel):
+        out_path = out_root / outputs[rel]
+        # is_file: the build folder can be emptied while the cache is kept.
+        if not full_rebuild and old_state.get(rel) == new_state.get(rel) and out_path.is_file():
             skipped += 1
             continue
 
-        out_path = out_root / outputs[rel]
         out_path.parent.mkdir(parents=True, exist_ok=True)
         _render_file(env, layouts_dirs, site, rel, path, pages.get(rel), out_path, plugins, associations)
         print(f"wrote   {rel}" + (f" -> {outputs[rel]}" if outputs[rel] != rel else ""))
@@ -350,6 +383,6 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     if incremental:
         _save_cache(cache_path, new_state)
         print(f"incremental build: {written} written, {skipped} unchanged, {removed} removed"
-              + (" (full rebuild - config, data, layout, include, plugin, theme or page front matter changed)" if full_rebuild else ""))
+              + (" (full rebuild - lanyon, config, data, layout, include, plugin, theme or page front matter changed)" if full_rebuild else ""))
 
     run_after_build(plugins, site, out_root)

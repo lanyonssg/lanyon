@@ -277,7 +277,10 @@ class CollectionsTest(SiteTest):
         for path, status in {"/posts/a": 200, "/posts/a.html": 200, "/posts/b": 404}.items():
             connection = http.client.HTTPConnection(*server.server_address)
             connection.request("GET", path)
-            self.assertEqual(connection.getresponse().status, status)
+            response = connection.getresponse()
+            self.assertEqual(response.status, status)
+            # Or browsers show the old page or stylesheet after a rebuild.
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
             connection.close()
 
 
