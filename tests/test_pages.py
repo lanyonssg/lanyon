@@ -1,9 +1,11 @@
 """site.pages. Run: python3 -m unittest discover tests"""
 import contextlib
 import io
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from lanyon.pages import page_url
 from lanyon.site import build_site
@@ -151,6 +153,22 @@ class PagesTest(SiteTest):
         self.build(incremental=True)
         self.assertEqual(self.read("index.html"), "B=/b.html;Home=/;")
         self.assertFalse((self.out / "a.html").exists())
+
+    def test_incremental_restores_missing_files(self):
+        self.write({"index.html": "home", "a/b.txt": "b", "c.txt": "c"})
+        self.build(incremental=True)
+        (self.out / "c.txt").unlink()
+        self.assertIn("1 written, 2 unchanged", self.build(incremental=True))
+        shutil.rmtree(self.out)
+        self.assertIn("3 written, 0 unchanged", self.build(incremental=True))
+        self.assertEqual(self.read("a/b.txt"), "b")
+
+    def test_upgrading_lanyon_rebuilds(self):
+        self.write({"index.html": "home"})
+        self.build(incremental=True)
+        self.assertIn("0 written, 1 unchanged", self.build(incremental=True))
+        with mock.patch("lanyon.site.program_fingerprint", return_value="another version"):
+            self.assertIn("1 written, 0 unchanged", self.build(incremental=True))
 
 
 if __name__ == "__main__":
