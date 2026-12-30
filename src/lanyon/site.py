@@ -242,7 +242,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
                 all_files.setdefault(str(path.relative_to(theme.path)), path)
 
     published = {rel: path for rel, path in all_files.items() if not is_excluded(Path(rel))}
-    # ... and what's in collections, even if their directory is excluded, as _posts/ is.
+    # ... and what's in collections, even if their directory starts with _.
     for rel, path in all_files.items():
         collection = collection_of(rel, collections)
         if collection and not is_excluded(Path(*Path(rel).parts[len(collection.directory):])):

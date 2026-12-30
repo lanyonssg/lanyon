@@ -395,8 +395,7 @@ collections:
 ```
 
 There are no built-in collections: without the `posts` entry above, there is
-no `site.posts`, and `_posts/` is left out of the site like any other folder
-starting with `_`.
+no `site.posts`, and files in `posts/` are ordinary pages.
 
 Two lists always exist:
 
@@ -430,7 +429,7 @@ All of them are optional:
 
 | Key | Meaning |
 | --- | --- |
-| `directory` | The folder with the collection's files, relative to srcdir. Without it, `_<name>`, so `posts` is `_posts/`. |
+| `directory` | The folder with the collection's files, relative to srcdir. Without it, the folder with the collection's name, so `posts` is `posts/`. |
 | `uri` | Where its pages are written, as a pattern (see below). |
 | anything else | The default for that front matter key, such as `layout` or `category`. |
 
@@ -453,7 +452,7 @@ collections:
 ```
 
 - Subfolders are kept in the page's address (see "URI patterns"), but they
-  don't set anything else: `_posts/tech/hello.md` only has a category if its
+  don't set anything else: `posts/tech/hello.md` only has a category if its
   front matter sets one (`category: tech`).
 - A folder only exists in the site if there is a file in it to publish.
 - Files and folders inside it starting with `_` or `.`, such as `.obsidian/`,
@@ -464,6 +463,8 @@ collections:
 - If one collection's directory is inside another's, its files are only in the
   inner collection.
 - Lanyon warns if the directory doesn't exist.
+- Everything in the directory is in the collection, so a page that lists the
+  posts, such as `posts.html`, belongs outside `posts/`.
 
 ### URI patterns
 
@@ -474,7 +475,7 @@ its name, and only the extension can change. With a Markdown plugin:
 | --- | --- |
 | `docs/Some Page/SomeThing.md` | `docs/Some Page/SomeThing.html` |
 | `docs/some-dir/index.md` | `docs/some-dir/index.html` |
-| `_posts/2026-12-29-hello.md` | `_posts/2026-12-29-hello.html` |
+| `posts/2026-12-29-hello.md` | `posts/2026-12-29-hello.html` |
 
 Set `uri` to use another structure. The source folders are then ignored, and
 only the pattern counts. It is a Liquid template. `page` has the page's front matter and the keys
@@ -583,7 +584,7 @@ asd: qwe
 - Any file or directory whose name starts with `_` or `.` is excluded from
   the output (this is how `_config.yml`, `_layouts/`, `_includes/`, and any
   private folder you create, e.g. `_drafts/`, stay out of the build). The
-  exception is a collection's directory, such as `_posts/`.
+  exception is a collection's `directory`, if you set it to such a folder.
 - Files that aren't valid UTF-8 text (images, fonts, etc.) are copied
   through unchanged rather than templated.
 

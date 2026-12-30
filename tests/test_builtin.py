@@ -116,7 +116,7 @@ class BuiltinTest(SiteTest):
         self.write({
             "_config.yml": "collections:\n  posts: {uri: '/{{ post.category | kebab_case }}/{{ post.title | slugify }}'}\n",
             "_plugins/p.py": "def before_build(site):\n    return {**site, 'baseurl': '/blog'}\n",
-            "_posts/x.html": "---\ntitle: Phrases LikE This\ncategory: My Cat\n---\n{{ page.uri | relative_url }}",
+            "posts/x.html": "---\ntitle: Phrases LikE This\ncategory: My Cat\n---\n{{ page.uri | relative_url }}",
         })
         self.assertNotIn("WARNING", self.build())
         self.assertEqual(self.read("my-cat/phrases-like-this.html"), "/blog/my-cat/phrases-like-this")

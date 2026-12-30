@@ -4,13 +4,13 @@ Collections are defined in _config.yml, and `site.<name>` lists the pages in
 the collection's directory:
 
     collections:
-      posts:                    # _posts/, since it has no `directory`
+      posts:                    # posts/, since it has no `directory`
         uri: /posts/{{ post.category }}/{{ post.title | snake_case }}
       runbooks:
         directory: Notes/Runbooks
         layout: runbook
 
-- `directory` is relative to srcdir, and is `_<name>` by default. If one
+- `directory` is relative to srcdir, and is the same as the name by default. If one
   collection's directory is inside another's, its files are only in the inner
   one.
 - `uri` is where pages are written: a Liquid template, given the page as
@@ -78,7 +78,7 @@ def load_collections(site: dict) -> dict[str, Collection]:
         uri = (settings or {}).get("uri", (settings or {}).get("url"))
         if uri is not None and not (isinstance(uri, str) and uri.strip()):
             raise ValueError(f"collection {name!r} has invalid uri {uri!r}")
-        directory = _parse_directory(name, (settings or {}).get("directory", f"_{name}"))
+        directory = _parse_directory(name, (settings or {}).get("directory", name))
         for other in collections.values():
             if other.directory == directory:
                 raise ValueError(f"collections {other.name!r} and {name!r} have the same directory")

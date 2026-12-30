@@ -26,29 +26,35 @@ class CollectionsTest(SiteTest):
             "_config.yml": "collections: {posts: , recipes: }",
             "index.html": names("pages", "posts", "recipes", "all_pages"),
             "posts/index.html": FM,
-            "_posts/a.html": "{{ page.collection }} {{ page.title }} {{ page.slug }}",  # no front matter
-            "_posts/tech/deep/b-c.html": FM + "{{ page.title }} {{ page.path }} {{ page.dir }}[{{ page.category }}]",
-            "_posts/tech/photo.png": b"\xff\xfe",
-            "_posts/_drafts/d.html": FM,
-            "_posts/.hidden": "x",
-            "_recipes/soup.html": FM,
+            "posts/a.html": "{{ page.collection }} {{ page.title }} {{ page.slug }}",  # no front matter
+            "posts/tech/deep/b-c.html": FM + "{{ page.title }} {{ page.path }} {{ page.dir }}[{{ page.category }}]",
+            "posts/tech/photo.png": b"\xff\xfe",
+            "posts/_drafts/d.html": FM,
+            "posts/.hidden": "x",
+            "recipes/soup.html": FM,
             "_other/o.html": FM,
         })
         self.build()
         self.assertEqual(self.read("index.html"), (
-            "index.html index.html |a.html b-c.html |soup.html |a.html b-c.html index.html index.html soup.html "
+            "index.html |a.html b-c.html index.html |soup.html |a.html b-c.html index.html index.html soup.html "
         ))
-        self.assertEqual(self.read("_posts/a.html"), "posts A a")
-        self.assertEqual(self.read("_posts/tech/deep/b-c.html"), "B C _posts/tech/deep/b-c.html /_posts/tech/deep/[]")
+        self.assertEqual(self.read("posts/a.html"), "posts A a")
+        self.assertEqual(self.read("posts/tech/deep/b-c.html"), "B C posts/tech/deep/b-c.html /posts/tech/deep/[]")
         self.assertEqual(self.outputs(), [
-            "_posts/a.html", "_posts/tech/deep/b-c.html", "_posts/tech/photo.png", "_recipes/soup.html", "index.html",
-            "posts/index.html",
+            "index.html", "posts/a.html", "posts/index.html", "posts/tech/deep/b-c.html", "posts/tech/photo.png",
+            "recipes/soup.html",
         ])
 
     def test_nothing_is_a_collection_unless_defined(self):
         self.write({"index.html": names("pages", "posts", "all_pages"), "_posts/a.html": FM, "posts/b.html": FM})
         self.build()
         self.assertEqual(self.read("index.html"), "b.html index.html ||b.html index.html ")
+        self.assertEqual(self.outputs(), ["index.html", "posts/b.html"])
+
+        # Defined, it is posts/. Jekyll's _posts/ means nothing.
+        self.write({"_config.yml": "collections: [posts]"})
+        self.build()
+        self.assertEqual(self.read("index.html"), "index.html |b.html |b.html index.html ")
         self.assertEqual(self.outputs(), ["index.html", "posts/b.html"])
 
     def test_directory(self):
@@ -140,13 +146,13 @@ class CollectionsTest(SiteTest):
                 "{% for collection in site.collections %}{{ collection.name }} {{ collection.directory }}:"
                 "{% for page in collection.pages %} {{ page.uri }}{% endfor %};{% endfor %}"
             ),
-            "_posts/2026-01-01-old.html": FM,
-            "_posts/2026-01-02-new.html": FM,
+            "posts/2026-01-01-old.html": FM,
+            "posts/2026-01-02-new.html": FM,
             "Notes/Docs/d.html": FM,
         })
         self.build()
         self.assertEqual(self.read("index.html"),
-                         "posts _posts: /_posts/2026-01-02-new.html /_posts/2026-01-01-old.html;docs Notes/Docs: /Notes/Docs/d.html;empty Notes:;")
+                         "posts posts: /posts/2026-01-02-new.html /posts/2026-01-01-old.html;docs Notes/Docs: /Notes/Docs/d.html;empty Notes:;")
 
         self.write({"_config.yml": ""})
         self.build()
@@ -173,10 +179,10 @@ class CollectionsTest(SiteTest):
         self.write({
             "_config.yml": URI,
             "index.html": FM + "{% for p in site.posts %}{{ p.uri }} {% endfor %}",
-            "_posts/x/2026-01-05-a.html": "---\ntitle: What's New?\ncategory: tech\n---\n{{ page.url }} {{ page.dir }}",
-            "_posts/x/2026-01-04-no-category.html": FM,
-            "_posts/2026-01-03-c.html": "---\nuri: /own/\n---\n",
-            "_posts/2026-01-02-d.html": "---\ntitle: Crème 100%\n---\n",
+            "posts/x/2026-01-05-a.html": "---\ntitle: What's New?\ncategory: tech\n---\n{{ page.url }} {{ page.dir }}",
+            "posts/x/2026-01-04-no-category.html": FM,
+            "posts/2026-01-03-c.html": "---\nuri: /own/\n---\n",
+            "posts/2026-01-02-d.html": "---\ntitle: Crème 100%\n---\n",
         })
         self.assertNotIn("WARNING", self.build())
         self.assertEqual(self.read("index.html"),
@@ -194,15 +200,15 @@ class CollectionsTest(SiteTest):
                 "  posts: {uri: \"{{ site.base }}/{{ post.date | date: '%Y/%m' }}/{{ page.slug | shout }}/\"}\n"
                 "  notes: {uri: '/n/{{ page.slug }}'}\n"
             ),
-            "_posts/2026-01-05-a.html": "",
-            "_notes/v1.2.html": "",
-            "_notes/up.html": "---\nslug: ../../../escape\n---\n",
+            "posts/2026-01-05-a.html": "",
+            "notes/v1.2.html": "",
+            "notes/up.html": "---\nslug: ../../../escape\n---\n",
         })
         self.assertIn("invalid uri", self.build())
-        self.assertEqual(self.outputs(), ["_notes/up.html", "blog/2026/01/A/index.html", "n/v1.2.html"])
+        self.assertEqual(self.outputs(), ["blog/2026/01/A/index.html", "n/v1.2.html", "notes/up.html"])
 
     def test_same_uri_warns(self):
-        self.write({"_config.yml": "collections: {posts: {uri: '/{{ post.slug }}'}}", "_posts/a/x.html": FM, "_posts/b/x.html": FM})
+        self.write({"_config.yml": "collections: {posts: {uri: '/{{ post.slug }}'}}", "posts/a/x.html": FM, "posts/b/x.html": FM})
         self.assertIn("both written to x.html", self.build())
 
     def test_snake_case(self):
@@ -213,14 +219,14 @@ class CollectionsTest(SiteTest):
         self.write({
             "index.html": names("posts") + "{% for p in site.posts limit: 1 %}{{ p.date | date: '%d %b %Y' }}{% endfor %}",
             "_config.yml": "collections: [posts]",
-            "_posts/undated.html": FM,
-            "_posts/2026-01-05-e.html": FM,
-            "_posts/2026-01-01-moved.html": "---\ndate: 2026-02-01\n---\n",
-            "_posts/2026-13-01-notadate.html": FM,
-            "_posts/c.html": "---\ndate: 2026-01-05 10:00 -0500\n---\n",
-            "_posts/d.html": "---\ndate: 2026-01-05T12:00:00Z\n---\n",
-            "_posts/f.html": "---\ndate: 2026-01-04 09:00:00\n---\n",
-            "_posts/word.html": "---\ndate: soon\n---\n",
+            "posts/undated.html": FM,
+            "posts/2026-01-05-e.html": FM,
+            "posts/2026-01-01-moved.html": "---\ndate: 2026-02-01\n---\n",
+            "posts/2026-13-01-notadate.html": FM,
+            "posts/c.html": "---\ndate: 2026-01-05 10:00 -0500\n---\n",
+            "posts/d.html": "---\ndate: 2026-01-05T12:00:00Z\n---\n",
+            "posts/f.html": "---\ndate: 2026-01-04 09:00:00\n---\n",
+            "posts/word.html": "---\ndate: soon\n---\n",
         })
         log = self.build()
         self.assertEqual(self.read("index.html"), (
@@ -230,9 +236,9 @@ class CollectionsTest(SiteTest):
         self.assertIn("invalid date 'soon'", log)
 
     def test_rejects_bad_config(self):
-        self.write({"_posts/a.html": FM})
+        self.write({"posts/a.html": FM})
         for config in ("collections: {a: 5}", "collections: [a/b]", "collections: [_a]",
-                       "collections: [pages]", "collections: [layouts]", "collections: {a: {directory: _plugins/x}}",
+                       "collections: [pages]", "collections: {a: {directory: _layouts}}", "collections: {a: {directory: _plugins/x}}",
                        "collections: {a: {directory: ../x}}", "collections: {a: {directory: /x}}",
                        "collections: {a: {directory: .}}", "collections: {a: {directory: }}",
                        "collections: {a: {directory: x}, b: {directory: ./x/}}",
@@ -244,12 +250,12 @@ class CollectionsTest(SiteTest):
                 self.build()
 
     def test_incremental(self):
-        self.write({"_config.yml": URI, "index.html": names("posts"), "_posts/a.html": "---\ntitle: One\n---\n"})
+        self.write({"_config.yml": URI, "index.html": names("posts"), "posts/a.html": "---\ntitle: One\n---\n"})
         self.build(incremental=True)
         self.assertIn("0 written", self.build(incremental=True))
-        self.write({"_posts/a.html": "---\ntitle: One\n---\nbody"})
+        self.write({"posts/a.html": "---\ntitle: One\n---\nbody"})
         self.assertIn("1 written", self.build(incremental=True))
-        self.write({"_posts/a.html": "---\ntitle: Two\n---\n"})
+        self.write({"posts/a.html": "---\ntitle: Two\n---\n"})
         self.build(incremental=True)
         self.assertEqual(self.outputs(), ["index.html", "posts/two.html"])
         self.write({"_config.yml": URI.replace("/posts/", "/blog/")})
@@ -257,7 +263,7 @@ class CollectionsTest(SiteTest):
         self.assertEqual(self.outputs(), ["blog/two.html", "index.html"])
 
     def test_dev_server_finds_uris_without_extension(self):
-        self.write({"_config.yml": URI, "_posts/a.html": "hi"})
+        self.write({"_config.yml": URI, "posts/a.html": "hi"})
         self.build()
 
         class Quiet(Handler):
