@@ -122,7 +122,7 @@ class CollectionsTest(SiteTest):
 
     def test_paths_are_verbatim_without_pretty_links_unless_uri_is_set(self):
         self.write({
-            "_plugins/md.py": "def register(lanyon):\n    lanyon.file_type('.md', lambda c, page, site: c, output='.html')\n",
+            "_plugins/md.py": "def register(lanyon):\n    lanyon.file_type('.md', lambda c, page, site: c, output='.html', needs_front_matter=False)\n",
             "_config.yml": "prettify_extensions: []\ncollections:\n  docs: {directory: Docs}\n",
             "SomeThing.md": "{{ page.uri }}",
             "some-dir/index.md": "{{ page.uri }}",

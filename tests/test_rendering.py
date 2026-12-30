@@ -7,7 +7,7 @@ from lanyon.relative_links import fix_links
 from test_pages import SiteTest
 
 FM = "---\n---\n"
-MARKDOWN = "def register(lanyon):\n    lanyon.file_type('.md', lambda c, page, site: c, output='.html')\n"
+MARKDOWN = "def register(lanyon):\n    lanyon.file_type('.md', lambda c, page, site: c, output='.html', needs_front_matter=False)\n"
 LIQUID = "{{ 1 | plus: 1 }}"
 
 
@@ -28,7 +28,8 @@ class PrettyLinksTest(RenderingTest):
             "set.md": "---\nuri: /Else.html\n---\n",
             "tool.php": FM + "{{ page.uri }}",
             "feed.xml": FM,
-            "404.md": "{{ page.uri }}",
+            "404.md": "---\nuri: 404.html\n---\n{{ page.uri }}",
+            "sub/404.md": "",
             "google123.html": "google-site-verification: google123.html",
             "diagram.svg": "<svg/>",
             "diagram.png": b"\xff\xfe",
@@ -36,7 +37,7 @@ class PrettyLinksTest(RenderingTest):
         self.assertNotIn("WARNING", self.build())
         self.assertEqual(self.outputs(), sorted([
             "docs/Runbooks/PreView/index.html", "index.html", "docs/index.html", "a/index.html", "v1.2/index.html",
-            "Else.html", "tool.php", "feed.xml", "404.html", "google123.html", "diagram.svg", "diagram.png",
+            "Else.html", "tool.php", "feed.xml", "404.html", "sub/404/index.html", "google123.html", "diagram.svg", "diagram.png",
         ]))
         for name, uri in {"docs/Runbooks/PreView/index.html": "/docs/Runbooks/PreView/", "index.html": "/",
                           "docs/index.html": "/docs/", "v1.2/index.html": "/v1.2/", "tool.php": "/tool.php",
@@ -67,7 +68,7 @@ class PrettyLinksTest(RenderingTest):
     def test_plugins_change_the_list(self):
         plugin = (
             "def register(lanyon):\n"
-            "    lanyon.file_type('.rst', lambda c, page, site: c, output='.html')\n"
+            "    lanyon.file_type('.rst', lambda c, page, site: c, output='.html', needs_front_matter=False)\n"
             "    lanyon.prettify_extensions |= {'RST', '*'}\n"
             "    lanyon.prettify_extensions.discard('.html')\n"
         )
@@ -120,6 +121,24 @@ class WhatIsRenderedTest(RenderingTest):
         (self.src / "run.sh").chmod(0o644)
         self.assertIn("1 written", self.build(incremental=True))
         self.assertTrue(os.access(self.out / "run.sh", os.W_OK))
+
+    def test_converters_need_front_matter_unless_they_say_so(self):
+        plugin = (
+            "def register(lanyon):\n"
+            "    optional = {'needs_front_matter': False} if lanyon.site.get('all_markdown') else {}\n"
+            "    lanyon.file_type('.md', lambda c, page, site: '<p>' + c, output='.html', **optional)\n"
+        )
+        self.write({"_plugins/md.py": plugin, "a.md": LIQUID, "b.md": FM + LIQUID,
+                    "c.html": FM + '<a href="a.md">{% for p in site.pages %}{{ p.name }} {% endfor %}'})
+        self.assertIn("copied  a.md\n", self.build(incremental=True))
+        self.assertEqual(self.outputs(), ["a.md", "b/index.html", "c/index.html"])
+        self.assertEqual(self.read("a.md"), LIQUID)
+        self.assertEqual(self.read("c/index.html"), '<a href="../a.md">b.md c.html ')
+
+        self.write({"_config.yml": "all_markdown: true"})
+        self.build(incremental=True)
+        self.assertEqual(self.outputs(), ["a/index.html", "b/index.html", "c/index.html"])
+        self.assertEqual(self.read("a/index.html"), "<p>2")
 
     def test_adding_front_matter_later(self):
         self.write({"a.html": LIQUID})

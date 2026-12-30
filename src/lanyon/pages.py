@@ -1,8 +1,8 @@
 """Page data: the `page` variable, and reading every page in the site.
 
-A page is a published file with a front matter block (theme assets included),
-or a file that a plugin converts to HTML, such as Markdown. Every other file is
-copied as it is, except that a plugin can convert it to a type other than HTML.
+A page is a published file with a front matter block (theme assets included). The
+block can be empty. A plugin can also convert a file type to HTML without needing
+one. Every other file is copied as it is.
 Lanyon generates these attributes for each one:
 
     name        filename, e.g. "about.md"
@@ -103,7 +103,7 @@ def make_page(rel: str, url: str, front_matter: dict, body: str) -> dict:
 class Sources:
     """What to do with each published file, by source path. A file in neither dict is copied as it is."""
     pages: dict[str, dict]  # sorted by filename
-    unlisted: dict[str, dict]  # rendered too, but not in site.pages: page data of e.g. a .scss without front matter
+    unlisted: dict[str, dict]  # rendered too, but not in site.pages: files without front matter that a plugin converts, but not to HTML
     defaults: dict[str, tuple[str, str]]  # where each page goes unless its uri is changed: (path in builddir, url)
 
 
@@ -139,7 +139,7 @@ def read_pages(
     """
     sources = Sources({}, {}, {})
     for rel, path in sorted(files.items(), key=lambda item: (PurePath(item[0]).name, item[0])):
-        content = _read(path, needs_front_matter=not associations.is_converted(rel))
+        content = _read(path, associations.needs_front_matter(rel))
         if content is None:
             continue
         front_matter, body = content

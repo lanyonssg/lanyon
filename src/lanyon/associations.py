@@ -8,6 +8,9 @@ A plugin's `register(lanyon)` hook is passed the Associations object:
         lanyon.front_matter("permalink", set_url)
         lanyon.prettify_extensions.add(".rst")            # pretty links
 
+lanyon.site is what is in _config.yml, for a plugin that has settings. Pages haven't
+been read yet.
+
 File types: handlers are called as handler(content, page, site) after a file's
 Liquid is rendered and before its layout is applied, and return the new
 content (or None to leave it as-is).
@@ -18,6 +21,9 @@ content (or None to leave it as-is).
 - A converter (`output=".html"`) turns the content into another type. There is
   one per type: the last one registered wins, so a site can replace a shared
   plugin's Markdown engine from its own _plugins/.
+
+A file is only rendered if it has front matter, even if it has a converter. With
+needs_front_matter=False, a converter gets every file of its type.
 
 After a converter, the content is the new type, so that type's handlers run
 next: `.md` extensions, `.md` converter, `.html` extensions. The file is
@@ -38,14 +44,17 @@ from typing import Callable, Iterable
 
 
 class Associations:
-    def __init__(self, prettify_extensions: Iterable[str] = ()) -> None:
+    def __init__(self, prettify_extensions: Iterable[str] = (), site: dict | None = None) -> None:
         self.plugin = ""  # name of the plugin being registered, for messages
+        self.site = site or {}
         self.prettify_extensions = set(prettify_extensions)
         self._extensions: dict[str, list[tuple[str, Callable]]] = {}
-        self._converters: dict[str, tuple[str, Callable, str]] = {}
+        self._converters: dict[str, tuple[str, Callable, str, bool]] = {}
         self._front_matter: dict[str, list[tuple[str, Callable]]] = {}
 
-    def file_type(self, extension: str, handler: Callable, output: str | None = None) -> None:
+    def file_type(
+        self, extension: str, handler: Callable, output: str | None = None, needs_front_matter: bool = True,
+    ) -> None:
         for value in (extension, output):
             if value is not None and not (isinstance(value, str) and value.startswith(".")):
                 raise ValueError(f"file type {value!r} must be an extension like '.md'")
@@ -55,7 +64,7 @@ class Associations:
             return
         if extension in self._converters:
             print(f"plugin  {self.plugin} replaces {self._converters[extension][0]} for {extension} files")
-        self._converters[extension] = (self.plugin, handler, output.lower())
+        self._converters[extension] = (self.plugin, handler, output.lower(), needs_front_matter)
 
     def front_matter(self, key: str, handler: Callable) -> None:
         self._front_matter.setdefault(key, []).append((self.plugin, handler))
@@ -75,9 +84,10 @@ class Associations:
         types = self._types(PurePath(rel).suffix)
         return str(PurePath(rel).with_suffix(types[-1])) if len(types) > 1 else rel
 
-    def is_converted(self, rel: str) -> bool:
-        """True for a file that a plugin converts to another type."""
-        return len(self._types(PurePath(rel).suffix)) > 1
+    def needs_front_matter(self, rel: str) -> bool:
+        """False for a file that is rendered even without front matter."""
+        converter = self._converters.get(PurePath(rel).suffix.lower())
+        return converter is None or converter[3]
 
     def becomes_html(self, rel: str) -> bool:
         """True for a file that a plugin converts to HTML, such as Markdown."""

@@ -232,8 +232,8 @@ def _render_file(
 def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file: str | None = None) -> None:
     """Build the site.
 
-    Files with front matter, and those that a plugin converts, are rendered. All
-    others are copied as they are.
+    Files with front matter are rendered, and so are those of a type that a
+    plugin converts without it. All others are copied as they are.
 
     With incremental=False (the default), every publishable file is
     written again on every run - this is the original, simplest-possible
@@ -304,7 +304,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
 
     # Plugins come first: a page's URL depends on what they do to its file type.
     plugins = load_plugins(src_root, plugin_checkouts)
-    associations = run_register(plugins, prettify_extensions)
+    associations = run_register(plugins, prettify_extensions, site)
     site[PRETTIFY_SETTING] = sorted(associations.prettify_extensions)
 
     site["data"] = data = load_data(all_files)
@@ -411,7 +411,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
             pretty = address == sources.defaults[rel][1] and outputs[rel] != plain
             fix = partial(fix_links, rel=rel, address=address, pretty=pretty, known=known)
             _render_file(env, layouts_dirs, site, rel, path, page, out_path, plugins, associations, fix)
-        print(f"wrote   {rel}" + (f" -> {outputs[rel]}" if outputs[rel] != rel else ""))
+        print(("wrote   " if page else "copied  ") + rel + (f" -> {outputs[rel]}" if outputs[rel] != rel else ""))
         written += 1
 
     if incremental:

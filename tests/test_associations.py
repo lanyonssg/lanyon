@@ -8,7 +8,7 @@ from test_pages import SiteTest
 PERMALINK = Path(__file__).parent.parent / "example/demo-site/_plugins/permalink.py"
 MARKDOWN = """
 def register(lanyon):
-    lanyon.file_type(".md", lambda content, page, site: "<p>" + content + "</p>", output=".html")
+    lanyon.file_type(".md", lambda content, page, site: "<p>" + content + "</p>", output=".html", needs_front_matter=False)
 """
 
 
@@ -35,7 +35,7 @@ class AssociationsTest(SiteTest):
 
     def test_converted_files_are_pages_without_front_matter(self):
         self.write({
-            "_plugins/markdown.py": MARKDOWN + "    lanyon.file_type('.scss', lambda c, page, site: c, output='.css')\n",
+            "_plugins/markdown.py": MARKDOWN + "    lanyon.file_type('.scss', lambda c, page, site: c, output='.css', needs_front_matter=False)\n",
             "a.md": "words",
             "list.txt": "---\n---\n{% for p in site.pages %}{{ p.url }};{% endfor %}",
             "style.scss": "a {}",
@@ -84,7 +84,7 @@ class AssociationsTest(SiteTest):
                 "    lanyon.file_type('.x', lambda c, page, site: 1 / 0)\n"
                 "    lanyon.file_type('md', None)\n"
             ),
-            "a.x": "x",
+            "a.x": "---\n---\nx",
         })
         log = self.build()
         self.assertEqual(self.read("a.y"), "xy")

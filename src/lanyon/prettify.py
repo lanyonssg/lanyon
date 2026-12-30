@@ -13,7 +13,6 @@ the path of their source file:
 
 - Those that aren't written as something a web server shows for a folder. That
   is Markdown, if no plugin converts it.
-- Error pages, such as 404.html, as web servers look for them by name.
 - One that would need a folder with the same name as another file: install.md
   next to a script called install.
 """
@@ -25,8 +24,6 @@ DEFAULT_EXTENSIONS = (".html", ".htm", ".md", ".markdown")
 
 # Run by the web server, so writing one as index.html would show its code to visitors.
 SERVER_TYPES = (".php", ".phtml", ".shtml", ".asp", ".aspx", ".jsp")
-
-ERROR_PAGE = re.compile(r"[45]\d\d|50x")
 
 
 def index_name(out_rel: str) -> str:
@@ -60,7 +57,7 @@ def pretty_path(rel: str, out_rel: str, extensions: set[str], files: dict) -> st
     out_rel is where it would be written otherwise. files has the path of every source file.
     """
     source, out = PurePath(rel), PurePath(out_rel)
-    if source.suffix.lower() not in extensions or ERROR_PAGE.fullmatch(out.stem):
+    if source.suffix.lower() not in extensions:
         return None
     if out.suffix.lower() not in (".html", ".htm", ".xhtml", *SERVER_TYPES):
         return None

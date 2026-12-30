@@ -165,9 +165,11 @@ def _call(plugin: ModuleType, hook_name: str, *args):
         return None
 
 
-def run_register(plugins: list[ModuleType], prettify_extensions: set[str] = frozenset()) -> Associations:
+def run_register(
+    plugins: list[ModuleType], prettify_extensions: set[str] = frozenset(), site: dict | None = None,
+) -> Associations:
     """prettify_extensions is the setting in _config.yml, which plugins can change."""
-    associations = Associations(prettify_extensions)
+    associations = Associations(prettify_extensions, site)
     for plugin in plugins:
         associations.plugin = plugin.__name__.removeprefix(f"{PACKAGE}.")
         _call(plugin, "register", associations)

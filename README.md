@@ -26,9 +26,12 @@ plugins:
   - https://github.com/lanyonssg/markdown-mistune.git
 ```
 
-`site/index.md` is your first page:
+`site/index.md` is your first page. The two lines at the top are its front matter,
+which every page needs, even if it is empty:
 
 ```markdown
+---
+---
 Hello from Lanyon.
 ```
 
@@ -78,9 +81,11 @@ plugins:
   - https://github.com/lanyonssg/markdown-mistune.git
 ```
 
-`index.md` has some words, with no front matter:
+`index.md` has some words, after front matter that can be empty:
 
 ```markdown
+---
+---
 Hello from Lanyon.
 ```
 
@@ -219,8 +224,10 @@ goes through:
 4. `.html` extensions
 5. its layout
 
-A file that has a converter needs no front matter. Any other file does, or it is
-copied as it is, without calling its extensions. A file converted to `.html`
+A file needs front matter, or it is copied as it is, without calling any of
+these. A converter can lift that for its own type by registering with
+`needs_front_matter=False`. A plugin can make this a setting, as `lanyon.site`
+has what is in `_config.yml`. A file converted to `.html`
 that doesn't set `layout` uses the `default` layout, if the site or its theme
 has one. Set `layout: null` for none.
 
@@ -404,7 +411,7 @@ no `site.posts`, and files in `posts/` are ordinary pages.
 Two lists always exist:
 
 - `site.pages` has every page that isn't in a collection. A page is a file that
-  has front matter or that a plugin converts to HTML.
+  has front matter, which can be empty.
 - `site.all_pages` also has the ones in collections. Use it for a sitemap, or
   in a plugin that looks pages up.
 
@@ -460,8 +467,8 @@ collections:
   front matter sets one (`category: tech`).
 - A folder only exists in the site if there is a file in it to publish.
 - Files and folders inside it starting with `_` or `.`, such as `.obsidian/`,
-  are skipped. As everywhere, the pages are the files that have front matter or
-  that a plugin converts to HTML.
+  are skipped. As everywhere, the pages are the files that have front
+  matter.
 - Images and other files that aren't pages are copied to the same path as in
   srcdir, even if the collection has a `uri`.
 - If one collection's directory is inside another's, its files are only in the
@@ -535,13 +542,15 @@ keep their exact path:
 - a page that sets `uri`, or whose collection does, as that is its address;
 - files that aren't pages, such as an HTML file without front matter. Search
   engines may ask for one like `google123.html` to verify your site;
-- error pages, such as `404.html`, because web servers look for that name;
 - Markdown, if no plugin converts it;
 - a page next to a file with the name its folder would have, such as
   `install.md` next to a script called `install`. The build warns about this.
 
 The build also warns if two pages would be written to the same file, such as
 `preview.md` and `preview/index.md`.
+
+Many web servers look for an error page by name. Set its address in its front
+matter, as in `uri: 404.html`.
 
 #### Relative links
 
@@ -577,8 +586,8 @@ collection's defaults, except for `content`. Setting `uri` (or `url`) moves the 
 to `about/index.html`, and `uri: /about` to `about.html`. If a page sets
 both, `uri` is used. A `uri` must be a path within the site.
 
-Files without front matter aren't in any list, unless a plugin converts them to
-HTML. An empty front matter block is enough to add one.
+Files without front matter aren't in any list. An empty front matter block is
+enough to add one.
 
 Without a pretty link, `uri` has the extension the file is written with. Jekyll's
 `permalink` key needs a plugin (see "Handling front matter keys").
@@ -594,8 +603,8 @@ next full build.
 | --- | --- | --- |
 | Has front matter | yes | the one it sets with `layout`, or its collection's |
 | `.css` or `.js` with front matter | yes | only one that the file itself sets |
-| Converted by a plugin, such as Markdown, even without front matter | yes | as above, or `default` if it becomes HTML |
-| Any other file without front matter, and every binary file | no | none |
+| Markdown, or another type that a plugin converts to HTML, with front matter | yes | as above, or `default` if there is none |
+| No front matter, or a binary file | no | none |
 
 The last kind is copied as it is, so you can put scripts and programs on your
 site. They stay executable. To use Liquid in a file, start it with front matter,
@@ -606,6 +615,10 @@ which can be empty:
 ---
 a { color: {{ site.link_color }}; }
 ```
+
+A plugin can convert its file type without front matter. The
+[markdown-mistune](https://github.com/lanyonssg/markdown-mistune) plugin has a
+setting for that, which is useful for notes from another program.
 
 `layout: null` means no layout, in any file.
 
@@ -652,8 +665,7 @@ asd: qwe
 - `_includes/` — optional. Available to any template via
   `{% include "header.html" %}`.
 - Anything else — part of the site. Files with YAML front matter (a `---`
-  delimited block at the top) are rendered, and so are those that a plugin
-  converts. The rest are copied as they are; see "What is rendered". HTML and
+  delimited block at the top) are rendered. The rest are copied as they are; see "What is rendered". HTML and
   Markdown pages get pretty links, and every other file keeps its path and
   extension: a `.php` file stays a `.php` file.
 - Any file or directory whose name starts with `_` or `.` is excluded from
