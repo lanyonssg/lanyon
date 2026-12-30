@@ -121,16 +121,6 @@ def resolve_cache_path(src_root: Path, out_root: Path, cache_file: str | None) -
     return Path(cache_file).resolve() if cache_file else default_cache_path(src_root, out_root)
 
 
-def _remove_empty_dirs(directory: Path, out_root: Path) -> None:
-    """Remove directory if nothing is left in it, then its parents, up to out_root."""
-    while directory != out_root:
-        try:
-            directory.rmdir()  # fails unless it's empty
-        except OSError:
-            return
-        directory = directory.parent
-
-
 def _load_cache(cache_path: Path) -> dict:
     if not cache_path.exists():
         return {}
@@ -143,6 +133,16 @@ def _load_cache(cache_path: Path) -> dict:
 def _save_cache(cache_path: Path, state: dict) -> None:
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path.write_text(json.dumps(state), encoding="utf-8")
+
+
+def _remove_empty_dirs(directory: Path, out_root: Path) -> None:
+    """Remove directory if nothing is left in it, then its parents, up to out_root."""
+    while directory != out_root:
+        try:
+            directory.rmdir()  # fails unless it's empty
+        except OSError:
+            return
+        directory = directory.parent
 
 
 def _render_file(

@@ -100,6 +100,19 @@ class CollectionsTest(SiteTest):
         self.assertFalse((self.out / "docs/Documentation/gone").exists())
         self.assertTrue((self.out / "docs/Documentation/some-dir").exists())
 
+    def test_index_pages_in_different_folders(self):
+        self.write({
+            "_config.yml": "collections:\n  documentation: {directory: docs/Documentation}\n",
+            "index.html": FM + "{% for p in site.documentation %}{{ p.title }}={{ p.uri }};{% endfor %}",
+            "docs/Documentation/index.html": "top",
+            "docs/Documentation/Some Page/index.html": "nested",
+        })
+        self.assertNotIn("WARNING", self.build())
+        self.assertEqual(self.read("index.html"),
+                         "Some Page=/docs/Documentation/Some%20Page/;Documentation=/docs/Documentation/;")
+        self.assertEqual(self.read("docs/Documentation/index.html"), "top")
+        self.assertEqual(self.read("docs/Documentation/Some Page/index.html"), "nested")
+
     def test_loop_through_collections(self):
         self.write({
             "_config.yml": "collections:\n  posts:\n  docs: {directory: Notes/Docs}\n  empty: {directory: Notes}\n",
