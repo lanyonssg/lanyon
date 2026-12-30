@@ -599,6 +599,9 @@ next full build.
 
 ### What is rendered
 
+Front matter decides it: a file that starts with front matter is rendered, and a
+file without it never is, unless a plugin says otherwise for its file type.
+
 | File | Liquid | Layout |
 | --- | --- | --- |
 | Has front matter | yes | the one it sets with `layout`, or its collection's |
@@ -620,7 +623,18 @@ A plugin can convert its file type without front matter. The
 [markdown-mistune](https://github.com/lanyonssg/markdown-mistune) plugin has a
 setting for that, which is useful for notes from another program.
 
-`layout: null` means no layout, in any file.
+> [!TIP]
+> `layout: null` renders a file without any layout, whatever its type and whatever
+> its collection or theme sets. Liquid still runs, and Markdown is still converted.
+
+```html
+---
+layout: null
+---
+<!doctype html>
+<title>{{ site.name }}</title>
+<h1>A page with its own design</h1>
+```
 
 A stylesheet can have a layout too. With `layout: something.css`, it is put into
 `_layouts/something.css`, where that has `{{ content }}`.
