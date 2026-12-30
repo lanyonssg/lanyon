@@ -10,7 +10,13 @@ def load_site_config(src_root: Path) -> dict:
     if not config_path.exists():
         return {}
     with open(config_path, "r", encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
+        try:
+            data = yaml.safe_load(f) or {}
+        except yaml.MarkedYAMLError as exc:
+            if "alias" in f"{exc.context} {exc.problem}":  # `- *.yaml`, most likely in `exclude`
+                raise ValueError(f"{exc}\nText that starts with * needs quotes in {CONFIG_FILE_NAME}, "
+                                 'e.g. "*.yaml"') from exc
+            raise
     if not isinstance(data, dict):
         raise ValueError(f"{CONFIG_FILE_NAME} must contain a YAML mapping at the top level")
     return data

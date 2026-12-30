@@ -14,6 +14,7 @@ from liquid import FileSystemLoader
 from .associations import Associations
 from .config import load_site_config
 from .data import DATA_DIR_NAME, load_data
+from .exclude import load_exclude
 from .frontmatter import parse_front_matter
 from .page_collections import collection_of, group_pages, load_collections
 from .pages import default_output, make_page, output_path, page_url, pages_fingerprint, read_pages, sync_uri
@@ -230,6 +231,9 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     Theme: the repository named by `theme:` in _config.yml provides
     `_layouts/`, `_includes/`, and `assets/`. A file at the same path in
     srcdir overrides the theme's.
+
+    Files that match `exclude:` in _config.yml aren't published (see
+    lanyon/exclude.py for the patterns).
     """
     src_root = Path(src_dir).resolve()
     out_root = Path(out_dir).resolve()
@@ -244,6 +248,7 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
     site = load_site_config(src_root)
     # Validate these settings before fetching anything.
     collections = load_collections(site)
+    exclude = load_exclude(site)
     plugin_checkouts, theme = fetch_all(site)
 
     all_files = {
@@ -261,6 +266,8 @@ def build_site(src_dir: str, out_dir: str, incremental: bool = False, cache_file
         collection = collection_of(rel, collections)
         if collection and not is_excluded(Path(*Path(rel).parts[len(collection.directory):])):
             published[rel] = path
+    # Only from what's published: excluding *.yaml doesn't affect _config.yml or _data/.
+    published = {rel: path for rel, path in published.items() if not any(p.matches(rel) for p in exclude)}
     for collection in collections.values():
         directory = src_root.joinpath(*collection.directory)
         if not directory.is_dir():

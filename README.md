@@ -577,8 +577,36 @@ asd: qwe
   the output (this is how `_config.yml`, `_layouts/`, `_includes/`, and any
   private folder you create, e.g. `_drafts/`, stay out of the build). The
   exception is a collection's directory, such as `_posts/`.
+- To leave out anything else, list it under `exclude` in `_config.yml`; see
+  "Excluding files".
 - Files that aren't valid UTF-8 text (images, fonts, etc.) are copied
   through unchanged rather than templated.
+
+### Excluding files
+
+`exclude` in `_config.yml` lists files and directories to leave out of the
+site:
+
+```yaml
+exclude:
+  - AGENT.md        # every AGENT.md, in any folder
+  - "*.yaml"        # every .yaml file, in any folder
+  - ./README.md     # only the README.md next to _config.yml
+  - docs/drafts     # only that directory, and everything in it
+  - "docs/**/*.txt" # every .txt file in docs/ and its subfolders
+```
+
+- A name on its own matches in any folder. A pattern with a `/` in it, such as
+  `./README.md`, is a path from the source directory.
+- Every pattern matches both files and directories, and excluding a directory
+  excludes everything in it. End a pattern with `/` to match only directories.
+- `*` matches any text and `?` any one character, within one name. `**`
+  matches any number of folders. Upper and lower case are different.
+- YAML needs quotes around a pattern that starts with `*`.
+- Excluded files aren't in `site.pages` or any collection either. The list
+  also applies to a theme's `assets/`.
+- `_config.yml`, `_data/`, `_layouts/`, `_includes/` and `_plugins/` are still
+  used, even if a pattern matches files in them.
 
 ## Project layout
 
@@ -588,6 +616,7 @@ src/
     cli.py          # argument parsing, entry point
     config.py       # loads _config.yml
     data.py         # loads _data/
+    exclude.py      # the `exclude` list in _config.yml
     frontmatter.py  # YAML front matter parsing
     plugins.py      # loads plugins and runs their hooks
     associations.py # file type and front matter handlers from plugins
