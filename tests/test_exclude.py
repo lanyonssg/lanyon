@@ -39,7 +39,7 @@ class ExcludeTest(SiteTest):
         self.write({
             "_config.yml": (
                 'exclude: [AGENT.md, "*.yaml", ./secret]\n'
-                "collections:\n  notes: {directory: Notes}\n"
+                "collections:\n  notes: {directory: Notes, uri: '/notes/{{ page.slug }}.html'}\n"
             ),
             "_data/team.yaml": "lead: Ann",
             "index.html": "---\n---\n{{ data.team.lead }}:{% for p in site.all_pages %}{{ p.path }} {% endfor %}",
