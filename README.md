@@ -452,24 +452,32 @@ collections:
     directory: Notes/Runbooks
 ```
 
-- Subfolders don't affect the site: `_posts/tech/hello.md` is the same post as
-  `_posts/hello.md`, and only has a category if its front matter sets one
-  (`category: tech`).
+- Subfolders are kept in the page's address (see "URI patterns"), but they
+  don't set anything else: `_posts/tech/hello.md` only has a category if its
+  front matter sets one (`category: tech`).
+- A folder only exists in the site if there is a file in it to publish. For a
+  page at the folder's own address, add an `index.md`:
+  `some-dir/index.md` is `/some-dir/index.html`.
 - Files and folders inside it starting with `_` or `.`, such as `.obsidian/`,
   are skipped. Every other text file is a page of the collection, with or
   without front matter.
-- Images and other binary files are copied to `/<collection>/`.
+- Images and other binary files are copied to the same path as in srcdir, even
+  if the collection has a `uri`.
 - If one collection's directory is inside another's, its files are only in the
   inner collection.
 - Lanyon warns if the directory doesn't exist.
 
 ### URI patterns
 
-Without `uri`, a page is written to `/<collection>/` under its filename
-without the date: `_posts/2026-12-29-hello.md` is `/posts/hello.html` with a
-Markdown plugin.
+Without `uri`, a page is written to the same path as its source file. With a
+Markdown plugin and the collection directory `docs/Documentation`,
+`docs/Documentation/Some Page/Some Page Info.md` is written to
+`docs/Documentation/Some Page/Some Page Info.html`. The one difference is that
+underscores at the start of the collection's own directory are dropped, so
+`_posts/tech/hello.md` is `/posts/tech/hello.html`.
 
-`uri` is a Liquid template. `page` has the page's front matter and the keys
+Set `uri` to use another structure. The source folders are then ignored, and
+only the pattern counts. It is a Liquid template. `page` has the page's front matter and the keys
 listed under "Page data" (in `posts`, you can also call it `post`). `site` and
 `data` are available too, and so is any filter, including those from plugins.
 `snake_case` is built into Lanyon: `What's New?` becomes `whats_new`. With
@@ -503,7 +511,7 @@ Each page has its front matter keys, plus these, which Lanyon generates:
 | `collection` | `pages` |
 | `date` | only if the filename starts with a date |
 | `slug` | only in collections: the filename without date and extension |
-| `title` | the same, made from the filename: `hello-world.md` is `Hello World` |
+| `title` | the same, made from the filename: `hello-world.md` is `Hello World`, and `hello-world/index.md` is too |
 | `content` | the source after the front matter, before rendering |
 
 Front matter keys with the same names replace the generated ones, and so do a

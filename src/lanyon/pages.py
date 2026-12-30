@@ -15,7 +15,8 @@ Lanyon generates these attributes for each one:
     date        only if the filename starts with one, e.g. 2026-12-29-hello.md
     slug        only in a collection: the filename without date and extension,
                 e.g. "hello"
-    title       only in a collection: made from the slug, e.g. "Hello"
+    title       only in a collection: made from the slug, e.g. "Hello", or
+                from the folder's name for an index page
 
 Front matter keys of the same name win, and so do the defaults for them that
 the page's collection sets in _config.yml, so `uri: /about/` moves the page. The
@@ -95,13 +96,15 @@ def make_page(rel: str, url: str, front_matter: dict, body: str) -> dict:
     }
 
 
-def default_output(rel: str, associations: Associations, collection: Collection | None, is_page: bool) -> str:
+def default_output(rel: str, associations: Associations, collection: Collection | None) -> str:
     """Where a source file is written unless something says otherwise, relative to builddir."""
     if collection is None:
         return associations.output_path(rel)
-    # Flat: _posts/tech/2026-12-29-hello.md is posts/hello.html.
-    name = undated_name(rel) if is_page else PurePath(rel).name
-    return f"{collection.name}/{associations.output_path(name)}"
+    # The same path too, but _posts/ is posts/: names starting with _ are for folders that aren't published.
+    parts = PurePath(rel).parts
+    depth = len(collection.directory)
+    directory = [part.lstrip("_") or part for part in parts[:depth]]
+    return associations.output_path(str(PurePath(*directory, *parts[depth:])))
 
 
 def read_pages(
@@ -131,7 +134,7 @@ def read_pages(
         if collection:
             # Copied, so a plugin changing one page's value doesn't change every page's.
             front_matter = {**copy.deepcopy(collection.defaults), **front_matter}
-        page = make_page(rel, page_url(default_output(rel, associations, collection, True)), front_matter, body)
+        page = make_page(rel, page_url(default_output(rel, associations, collection)), front_matter, body)
         page.setdefault("collection", collection.name if collection else PAGES)
         if (day := filename_date(rel)) is not None:
             page.setdefault("date", day)
@@ -139,7 +142,8 @@ def read_pages(
             slug = PurePath(undated_name(rel)).stem
             page.setdefault("slug", slug)
             if page.get("title") is None:
-                page["title"] = " ".join(w[:1].upper() + w[1:] for w in re.split(r"[-_\s]+", slug) if w)
+                name = PurePath(rel).parent.name if slug == "index" else slug
+                page["title"] = " ".join(w[:1].upper() + w[1:] for w in re.split(r"[-_\s]+", name) if w)
             if collection.uri and not has_own_uri:
                 default = page["uri"]
                 page["uri"] = render_uri(env, collection, page, site)

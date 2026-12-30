@@ -15,13 +15,11 @@ the collection's directory:
   one.
 - `uri` is where pages are written: a Liquid template, given the page as
   `page` (and `post`, in posts), `site` and `data`. Without it, they are
-  written to /<name>/<slug>.html.
+  written to the same path as their source, like any other page, except that
+  _posts/ is /posts/.
 - Every other key is a default for that front matter key.
 
 A page's own front matter wins over `uri` and the other defaults.
-
-A collection is flat: subfolders of its directory are only for the author's
-benefit, and don't affect where a page is written.
 
 Every page is in exactly one collection. Those outside every collection's
 directory are in site.pages, and site.all_pages has every page. Both are

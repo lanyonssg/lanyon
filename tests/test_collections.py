@@ -39,9 +39,10 @@ class CollectionsTest(SiteTest):
             "index.html index.html |a.html b-c.html |soup.html |a.html b-c.html index.html index.html soup.html "
         ))
         self.assertEqual(self.read("posts/a.html"), "posts A a")
-        self.assertEqual(self.read("posts/b-c.html"), "B C _posts/tech/deep/b-c.html /posts/[]")
+        self.assertEqual(self.read("posts/tech/deep/b-c.html"), "B C _posts/tech/deep/b-c.html /posts/tech/deep/[]")
         self.assertEqual(self.outputs(), [
-            "index.html", "posts/a.html", "posts/b-c.html", "posts/index.html", "posts/photo.png", "recipes/soup.html",
+            "index.html", "posts/a.html", "posts/index.html", "posts/tech/deep/b-c.html", "posts/tech/photo.png",
+            "recipes/soup.html",
         ])
 
     def test_nothing_is_a_collection_unless_defined(self):
@@ -72,13 +73,32 @@ class CollectionsTest(SiteTest):
         log = self.build()
         self.assertEqual(self.read("index.html"), "d.html index.html |a.html b.html c.html |My Page.html |e.html |")
         self.assertEqual(self.outputs(), [
-            "NotesToo/d.html", "index.html", "notes/a.html", "notes/b.html", "notes/c.html", "private/e.html",
-            "some-collection/My Page.html",
+            "Notes/Other/b.html", "Notes/Run books/sub/My Page.html", "Notes/Run booksish/c.html", "Notes/a.html",
+            "NotesToo/d.html", "index.html", "vault/Public/e.html",
         ])
-        self.assertEqual(self.read("some-collection/My Page.html"),
-                         "/some-collection/My%20Page.html My Page some-collection")
+        self.assertEqual(self.read("Notes/Run books/sub/My Page.html"),
+                         "/Notes/Run%20books/sub/My%20Page.html My Page some-collection")
         self.assertIn("collection missing is empty", log)
         self.assertEqual(log.count("WARNING"), 1)
+
+    def test_folders(self):
+        self.write({
+            "_config.yml": "collections:\n  docs: {directory: docs/Documentation}\n",
+            "docs/Documentation/Some Page/Some Page Info.html": "{{ page.title }} {{ page.dir }}",
+            "docs/Documentation/some-dir/index.html": "{{ page.title }} {{ page.uri }}",
+            "docs/Documentation/gone/deep/x.html": "",
+        })
+        (self.src / "docs/Documentation/empty").mkdir()
+        self.build(incremental=True)
+        self.assertEqual(self.read("docs/Documentation/Some Page/Some Page Info.html"),
+                         "Some Page Info /docs/Documentation/Some%20Page/")
+        self.assertEqual(self.read("docs/Documentation/some-dir/index.html"), "Some Dir /docs/Documentation/some-dir/")
+        self.assertFalse((self.out / "docs/Documentation/empty").exists())
+
+        (self.src / "docs/Documentation/gone/deep/x.html").unlink()
+        self.build(incremental=True)
+        self.assertFalse((self.out / "docs/Documentation/gone").exists())
+        self.assertTrue((self.out / "docs/Documentation/some-dir").exists())
 
     def test_loop_through_collections(self):
         self.write({
@@ -93,7 +113,7 @@ class CollectionsTest(SiteTest):
         })
         self.build()
         self.assertEqual(self.read("index.html"),
-                         "posts _posts: /posts/new.html /posts/old.html;docs Notes/Docs: /docs/d.html;empty Notes:;")
+                         "posts _posts: /posts/2026-01-02-new.html /posts/2026-01-01-old.html;docs Notes/Docs: /Notes/Docs/d.html;empty Notes:;")
 
         self.write({"_config.yml": ""})
         self.build()
@@ -149,8 +169,8 @@ class CollectionsTest(SiteTest):
         self.assertEqual(self.outputs(), ["blog/2026/01/A/index.html", "n/v1.2.html", "notes/up.html"])
 
     def test_same_uri_warns(self):
-        self.write({"_config.yml": "collections: [posts]", "_posts/a/x.html": FM, "_posts/b/x.html": FM})
-        self.assertIn("both written to posts/x.html", self.build())
+        self.write({"_config.yml": "collections: {posts: {uri: '/{{ post.slug }}'}}", "_posts/a/x.html": FM, "_posts/b/x.html": FM})
+        self.assertIn("both written to x.html", self.build())
 
     def test_snake_case(self):
         for text, result in {"Hello,  World!": "hello_world", "it’s v2.0": "its_v2_0", None: "", 5: "5"}.items():
