@@ -143,6 +143,33 @@ class AssociationsTest(SiteTest):
         self.build(incremental=True)
         self.assertEqual([p.name for p in self.out.rglob("*") if p.is_file()], ["a.md"])
 
+    def test_before_layout_gets_final_content(self):
+        self.write({
+            # Loaded first, but its hook still runs after the others' handlers.
+            "_plugins/a_send.py": (
+                "def before_layout(site, page, content, path):\n"
+                "    print('sent', path.name, page['url'], content)\n"
+                "    return content + '!' if path.name == 'a.md' else None\n"
+            ),
+            "_plugins/b_markdown.py": MARKDOWN + (
+                "    lanyon.file_type('.md', lambda c, page, site: c + ' md')\n"
+                "    lanyon.file_type('.html', lambda c, page, site: c + ' html')\n"
+            ),
+            "_layouts/default.html": "[{{ content }}]",
+            "_includes/part.md": "part of {{ page.path }}",
+            "_data/team.yml": "- Ann\n- Bo\n",
+            "a.md": "---\n---\n{% include 'part.md' %}{% for name in data.team %} {{ name }}{% endfor %}",
+            "b.txt": "---\n---\ntext",
+            "copied.txt": "no front matter",
+        })
+        log = self.build(incremental=True)
+        self.assertIn("sent a.md /a/ <p>part of a.md Ann Bo md</p> html\n", log)
+        self.assertIn("sent b.txt /b.txt text\n", log)
+        self.assertNotIn("sent copied.txt", log)
+        self.assertEqual(self.read("a/index.html"), "[<p>part of a.md Ann Bo md</p> html!]")
+        self.assertEqual(self.read("b.txt"), "text")
+        self.assertNotIn("sent", self.build(incremental=True))
+
 
 if __name__ == "__main__":
     unittest.main()

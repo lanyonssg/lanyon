@@ -147,6 +147,7 @@ register(lanyon: Associations) -> None
 before_build(site: dict) -> dict | None
 register_filters(env: liquid.Environment) -> None
 before_render(site: dict, page: dict, body: str, path: Path) -> tuple[dict, str] | None
+before_layout(site: dict, page: dict, content: str, path: Path) -> str | None
 after_render(site: dict, page: dict, rendered: str, path: Path) -> str | None
 after_build(site: dict, out_root: Path) -> None
 ```
@@ -165,12 +166,16 @@ after_build(site: dict, out_root: Path) -> None
   layout application - return a value to override, or `None` to leave it
   as-is. They don't run for files that are copied as they are (see "What is
   rendered").
+- `before_layout` runs per file, once its content is final: includes and data are
+  filled in, and Markdown is HTML, but the layout isn't around it yet. Use it to
+  send a page's content somewhere else, or return a string to change it. In an
+  incremental build, it only runs for the files that are rendered again.
 - `after_build` runs once, after every file is written - write whatever
   else you want (a sitemap, an RSS feed, ...) under `out_root`, which
   already holds every published page, changed or not.
 
-See `example/demo-site/_plugins/demo.py` for a plugin exercising the
-other five. Full docs/rationale in `lanyon/plugins.py`.
+See `example/demo-site/_plugins/demo.py` for a plugin exercising all
+of these except `register` and `before_layout`. Full docs/rationale in `lanyon/plugins.py`.
 
 A plugin can only import the standard library (without `tkinter`) plus what
 lanyon itself bundles (`python-liquid`, `PyYAML`) - the compiled binary has no `pip`
@@ -222,7 +227,8 @@ goes through:
 2. `.md` extensions
 3. the `.md` converter
 4. `.html` extensions
-5. its layout
+5. `before_layout` hooks
+6. its layout
 
 A file needs front matter, or it is copied as it is, without calling any of
 these. A converter can lift that for its own type by registering with
