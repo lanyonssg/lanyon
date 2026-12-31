@@ -25,6 +25,7 @@ from .plugins import (
     run_after_build,
     run_after_render,
     run_before_build,
+    run_before_layout,
     run_before_render,
     run_register,
     run_register_filters,
@@ -209,6 +210,7 @@ def _render_file(
         rendered = body
 
     rendered = associations.convert(rel, rendered, front_matter, site)
+    rendered = run_before_layout(plugins, site, front_matter, rendered, path)
 
     layout_name = front_matter.get("layout")
     if "layout" not in front_matter and associations.becomes_html(rel):

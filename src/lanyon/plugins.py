@@ -42,8 +42,16 @@ Hooks (all optional - define only the ones you need):
     before_render(site: dict, page: dict, body: str, path: Path) -> tuple[dict, str] | None
         Called per file, before Liquid rendering. Return (page, body) to
         override front matter/content for this file, or None to leave
-        them as-is. Neither this nor after_render is called for files that
+        them as-is. None of the per-file hooks are called for files that
         are copied as they are, which have no front matter.
+
+    before_layout(site: dict, page: dict, content: str, path: Path) -> str | None
+        Called per file, once its content is final and before its layout is
+        applied: Liquid has run, so includes and data are filled in, and so
+        have all the file type handlers, so Markdown is HTML. This is the
+        place to use a page's content without the site around it, such as to
+        publish it somewhere else. Return a string to override the content,
+        or None to leave it as-is. Also called for files without a layout.
 
     after_render(site: dict, page: dict, rendered: str, path: Path) -> str | None
         Called per file, after Liquid rendering and layout application,
@@ -221,6 +229,14 @@ def run_before_render(plugins: list[ModuleType], site: dict, page: dict, body: s
         if result is not None:
             page, body = result
     return page, body
+
+
+def run_before_layout(plugins: list[ModuleType], site: dict, page: dict, content: str, path: Path) -> str:
+    for plugin in plugins:
+        result = _call(plugin, "before_layout", site, page, content, path)
+        if result is not None:
+            content = result
+    return content
 
 
 def run_after_render(plugins: list[ModuleType], site: dict, page: dict, rendered: str, path: Path) -> str:
